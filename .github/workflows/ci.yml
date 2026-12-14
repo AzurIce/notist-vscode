@@ -11,3 +11,9 @@ jobs:
       - run: nix develop -c npm run build
       - run: nix develop -c npm test
       - run: nix develop -c npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notist-vscode-ci
+          path: "*.vsix"
+          if-no-files-found: error
+          retention-days: 7

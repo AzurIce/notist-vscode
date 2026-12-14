@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -14,9 +16,9 @@ on:
 permissions:
   contents: read
 
-# Manual builds share a group so different branches cannot race to update dev-build.
+# Dev builds (push to main and manual runs) share a group so they cannot race on dev-build.
 concurrency:
-  group: release-${{ github.event_name == 'push' && github.ref_name || 'development-build' }}
+  group: release-${{ github.ref_type == 'tag' && github.ref_name || 'development-build' }}
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +41,7 @@ jobs:
             channel=stable
             publish=true
             version="${GITHUB_REF_NAME#v}"
-          elif [[ "$PUBLISH_DEV" == true ]]; then
+          elif [[ "$EVENT_NAME" == push || "$PUBLISH_DEV" == true ]]; then
             channel=dev
             publish=true
             version=dev

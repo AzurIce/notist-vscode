@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,12 +56,23 @@ function harness() {
       createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
       showErrorMessage: async message => { errors.push(message); },
     },
-    commands: { registerCommand: (_name, callback) => { handlers.restart = callback; return disposable(); } },
+    commands: {
+      registerCommand: (name, callback) => {
+        handlers[name] = callback;
+        if (name === 'notist.restartLanguageServer') handlers.restart = callback;
+        return disposable();
+      },
+    },
   };
   const module = { exports: {} };
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module, exports: module.exports,
-    require: name => name === 'vscode' ? vscode : name === 'vscode-languageclient/node' ? { LanguageClient } : name === 'node:path' ? path : null,
+    require: name =>
+      name === 'vscode' ? vscode
+      : name === 'vscode-languageclient/node' ? { LanguageClient }
+      : name === 'node:path' ? path
+      : name === 'node:crypto' ? crypto
+      : null,
   });
   return {
     ...module.exports, workspace, instances, watchers, errors, handlers, settings, document,

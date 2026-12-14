@@ -1,7 +1,7 @@
 {
   "name": "notist-vscode",
   "displayName": "Notist",
-  "description": "Notist language support: syntax highlighting and language server integration.",
+  "description": "Notist language support: syntax highlighting, language server integration, and live side preview.",
   "version": "0.1.0",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/AzurIce/notist-vscode.git" },
@@ -10,10 +10,17 @@
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages"],
   "main": "./dist/extension.js",
-  "activationEvents": ["onLanguage:notist", "onLanguage:notist-markdown", "onCommand:notist.restartLanguageServer"],
+  "activationEvents": [
+    "onLanguage:notist",
+    "onLanguage:notist-markdown",
+    "onCommand:notist.restartLanguageServer",
+    "onCommand:notist.openPreview",
+    "onCommand:notist.openPreviewToSide",
+    "workspaceContains:**/Notist.toml"
+  ],
   "extensionKind": ["workspace"],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": "limited", "description": "Syntax highlighting is available; the language server only runs in trusted workspaces." },
+    "untrustedWorkspaces": { "supported": "limited", "description": "Syntax highlighting is available; the language server and live preview only run in trusted workspaces." },
     "virtualWorkspaces": { "supported": false }
   },
   "contributes": {
@@ -26,13 +33,52 @@
       { "language": "notist-markdown", "scopeName": "text.html.markdown.notist", "path": "./syntaxes/notist-markdown.tmLanguage.json" },
       { "scopeName": "notist.markdown.injection", "path": "./syntaxes/notist-markdown-injection.tmLanguage.json", "injectTo": ["text.html.markdown.notist"] }
     ],
-    "commands": [{ "command": "notist.restartLanguageServer", "title": "Notist: Restart Language Server" }],
+    "commands": [
+      { "command": "notist.restartLanguageServer", "title": "Notist: Restart Language Server" },
+      { "command": "notist.openPreview", "title": "Notist: Open Preview", "icon": "$(open-preview)" },
+      { "command": "notist.openPreviewToSide", "title": "Notist: Open Preview to the Side", "icon": "$(open-preview)" }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "notist.openPreviewToSide",
+          "when": "resourceLangId == notist-markdown || (resourceLangId == markdown && notist.hasProject)",
+          "group": "navigation"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "notist.openPreviewToSide",
+          "when": "resourceLangId == notist-markdown || resourceLangId == markdown",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "notist.openPreview",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "editorTextFocus && editorLangId == notist-markdown"
+      },
+      {
+        "command": "notist.openPreviewToSide",
+        "key": "ctrl+k v",
+        "mac": "cmd+k v",
+        "when": "editorTextFocus && editorLangId == notist-markdown"
+      }
+    ],
     "configuration": {
       "title": "Notist",
       "properties": {
         "notist.server.path": { "type": "string", "default": "notist", "scope": "machine-overridable", "description": "Notist CLI executable (not a shell command). Use an absolute path if it is not on PATH." },
         "notist.server.args": { "type": "array", "items": { "type": "string" }, "default": ["lsp"], "scope": "machine-overridable", "description": "Arguments passed to the Notist CLI, e.g. [\"lsp\", \"--config\", \"/path/to/Notist.toml\"]." },
-        "notist.trace.server": { "type": "string", "enum": ["off", "messages", "verbose"], "default": "off", "description": "Trace language server communication in the Notist output channel." }
+        "notist.trace.server": { "type": "string", "enum": ["off", "messages", "verbose"], "default": "off", "description": "Trace language server communication in the Notist output channel." },
+        "notist.preview.debounceMs": { "type": "number", "default": 150, "minimum": 0, "description": "Debounce interval in milliseconds before re-rendering the live preview after edits." },
+        "notist.preview.scrollPreviewWithEditor": { "type": "boolean", "default": true, "description": "Scroll the Notist preview when the active source editor scrolls." },
+        "notist.preview.scrollEditorWithPreview": { "type": "boolean", "default": true, "description": "Scroll the active source editor when the Notist preview scrolls." },
+        "notist.preview.clickToSource": { "type": "boolean", "default": true, "description": "Jump to the corresponding source position when clicking a block in the Notist preview." },
+        "notist.preview.mathMode": { "type": "string", "enum": ["raw", "html"], "default": "raw", "description": "Math output mode requested from `notist/renderDocument`." }
       }
     }
   },

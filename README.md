@@ -1,6 +1,14 @@
 # Notist for Visual Studio Code
 
-为 `.not`（Notist Code 模块）和 `.nmd` / `.notmd`（Notist Markdown，及按需切换的 `.md` / `.markdown`）提供 TextMate 语法高亮，并连接 `notist lsp`，使用服务端提供的诊断、悬停、跳转定义、补全和文档符号功能。不包含预览，也不捆绑 Notist CLI。Notist Markdown 复用 VS Code 内置 Markdown 语法，并注入 Notist 调用、导入、注解与 `#(expr)` 插值高亮；普通 Markdown 和代码块不注入。
+为 `.not`（Notist Code 模块）和 `.nmd` / `.notmd`（Notist Markdown，及按需切换或带 `Notist.toml` 项目中的 `.md` / `.markdown`）提供 TextMate 语法高亮、连接 `notist lsp`（诊断、悬停、跳转定义、引用、重命名、补全、签名提示、语义高亮与文档符号）以及基于 `notist/renderDocument` 的实时侧边预览。扩展不捆绑 Notist CLI。Notist Markdown 复用 VS Code 内置 Markdown 语法，并注入 Notist 调用、导入、注解与 `#(expr)` 插值高亮；普通 Markdown 和代码块不注入。
+
+## 实时预览
+
+- 命令：**Notist: Open Preview**（Notist Markdown 下 `Ctrl+Shift+V` / `Cmd+Shift+V`）与 **Notist: Open Preview to the Side**（`Ctrl+K V` / `Cmd+K V`），并在编辑器右上角提供预览按钮（在包含 `Notist.toml` 的工作区中也对 `.md` 展示）。
+- 通过 `notist lsp` 的 `notist/renderDocument` 请求实时渲染未保存内容，出现语法或求值错误时在顶部显示提示并保留上一次成功渲染的结果。
+- 切到关联的 `.not` 模块文件修改时，预览面板保持锁定在当前文档并随编辑实时刷新。
+- 支持基于 `data-notist-line` / `data-notist-start` 的双向滚动同步、点击预览跳回源码、工作区相对图片加载、页内锚点与本地文档链接跳转，以及按需动态加载自定义 Web Components。
+- 可通过 `notist.preview.*` 调整防抖时间（`debounceMs`，默认 `150`）、双向滚动同步（`scrollPreviewWithEditor` / `scrollEditorWithPreview`）、点击跳源码（`clickToSource`）与数学模式（`mathMode`）。
 
 ## 使用
 

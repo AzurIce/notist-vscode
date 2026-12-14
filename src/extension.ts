@@ -1,12 +1,18 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, type LanguageClientOptions, type ServerOptions } from 'vscode-languageclient/node';
+import {
+  isPreviewableDocument,
+  NotistPreviewManager,
+  type PreviewClientHandle,
+} from './preview';
 
 const languages = new Set(['notist', 'notist-markdown']);
-const clients = new Map<string, { client: LanguageClient; watchers: vscode.FileSystemWatcher[] }>();
+const clients = new Map<string, { client: LanguageClient; root: vscode.Uri; watchers: vscode.FileSystemWatcher[] }>();
 let pending = Promise.resolve();
 let disposed = false;
 let output: vscode.OutputChannel;
+let previewManager: NotistPreviewManager | undefined;
 
 function enqueue(task: () => Promise<void>): Promise<void> {
   pending = pending.then(task).catch((error: unknown) => {
@@ -17,14 +23,43 @@ function enqueue(task: () => Promise<void>): Promise<void> {
   return pending;
 }
 
-async function start(document: vscode.TextDocument): Promise<void> {
-  if (disposed || !vscode.workspace.isTrusted || document.uri.scheme !== 'file' || !languages.has(document.languageId)) {
-    return;
+async function updateHasProjectContext(): Promise<void> {
+  if (typeof vscode.commands.executeCommand !== 'function') return;
+  let hasProject = clients.size > 0;
+  if (!hasProject && typeof vscode.workspace.findFiles === 'function') {
+    try {
+      const manifests = await vscode.workspace.findFiles('**/Notist.toml', '**/node_modules/**', 1);
+      hasProject = manifests.length > 0;
+    } catch {
+      hasProject = false;
+    }
   }
+  try {
+    await vscode.commands.executeCommand('setContext', 'notist.hasProject', hasProject);
+  } catch {
+    // Ignore when running under minimal unit test harnesses.
+  }
+}
+
+async function ensureClient(
+  document: vscode.TextDocument,
+  allowMarkdown = false,
+): Promise<PreviewClientHandle | undefined> {
+  if (disposed || !vscode.workspace.isTrusted || document.uri.scheme !== 'file') {
+    return undefined;
+  }
+  const eligible = languages.has(document.languageId) || (allowMarkdown && isPreviewableDocument(document));
+  if (!eligible) {
+    return undefined;
+  }
+
   const folder = vscode.workspace.getWorkspaceFolder(document.uri);
   const root = folder?.uri ?? vscode.Uri.file(path.dirname(document.uri.fsPath));
   const key = root.toString();
-  if (clients.has(key)) return;
+  const existing = clients.get(key);
+  if (existing) {
+    return { client: existing.client, root: existing.root };
+  }
 
   const config = vscode.workspace.getConfiguration('notist', root);
   const command = config.get<string>('server.path', 'notist');
@@ -46,17 +81,40 @@ async function start(document: vscode.TextDocument): Promise<void> {
     synchronize: { fileEvents: watchers },
   };
   const client = new LanguageClient('notist', `Notist (${path.basename(root.fsPath)})`, server, options);
-  clients.set(key, { client, watchers });
+  clients.set(key, { client, root, watchers });
   try {
     output.appendLine(`Starting ${command} ${JSON.stringify(args)} in ${root.fsPath}`);
     await client.start();
     output.appendLine(`Language server ready for ${root.fsPath}`);
+    void updateHasProjectContext();
+    return { client, root };
   } catch (error) {
     clients.delete(key);
     watchers.forEach(watcher => watcher.dispose());
     await client.dispose();
     throw error;
   }
+}
+
+async function start(document: vscode.TextDocument): Promise<void> {
+  await ensureClient(document, false);
+}
+
+async function resolvePreviewClient(document: vscode.TextDocument): Promise<PreviewClientHandle | undefined> {
+  await pending;
+  let handle: PreviewClientHandle | undefined;
+  let caught: unknown;
+  await enqueue(async () => {
+    try {
+      handle = await ensureClient(document, true);
+    } catch (error) {
+      caught = error;
+    }
+  });
+  if (caught !== undefined) {
+    throw caught;
+  }
+  return handle;
 }
 
 async function stop(): Promise<void> {
@@ -83,26 +141,45 @@ async function startOpenDocuments(): Promise<void> {
 export function activate(context: vscode.ExtensionContext): Promise<void> {
   disposed = false;
   output = vscode.window.createOutputChannel('Notist');
+  previewManager = new NotistPreviewManager(resolvePreviewClient, output);
   context.subscriptions.push(
     output,
+    previewManager,
     vscode.workspace.onDidOpenTextDocument(document => { void enqueue(() => start(document)); }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => { void enqueue(startOpenDocuments); }),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => { void enqueue(restart); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      void enqueue(restart);
+      void updateHasProjectContext();
+    }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('notist.server')) void enqueue(restart);
     }),
     vscode.commands.registerCommand('notist.restartLanguageServer', () => enqueue(restart)),
+    vscode.commands.registerCommand('notist.openPreview', (uri?: vscode.Uri) => openPreviewCommand(uri, vscode.ViewColumn?.Active ?? 1)),
+    vscode.commands.registerCommand('notist.openPreviewToSide', (uri?: vscode.Uri) => openPreviewCommand(uri, vscode.ViewColumn?.Beside ?? -2)),
   );
+  void updateHasProjectContext();
   return enqueue(startOpenDocuments);
+}
+
+async function openPreviewCommand(uri: vscode.Uri | undefined, viewColumn: vscode.ViewColumn): Promise<void> {
+  if (!previewManager) return;
+  const doc = uri
+    ? await vscode.workspace.openTextDocument(uri)
+    : vscode.window.activeTextEditor?.document;
+  await previewManager.openPreview(doc, viewColumn);
 }
 
 async function restart(): Promise<void> {
   await stop();
   await startOpenDocuments();
+  previewManager?.refresh();
 }
 
 export async function deactivate(): Promise<void> {
   disposed = true;
+  previewManager?.dispose();
+  previewManager = undefined;
   await pending;
   await stop();
 }

@@ -6,7 +6,9 @@ test/**
 node_modules/**
 esbuild.mjs
 tsconfig.json
+bun.lock
 package-lock.json
+*.vsix
 flake.*
 .envrc
 .gitignore

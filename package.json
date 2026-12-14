@@ -83,13 +83,12 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run build",
-    "build": "npm run check && node esbuild.mjs",
-    "watch": "node esbuild.mjs --watch",
+    "build": "bun run check && bun esbuild.mjs",
+    "watch": "bun esbuild.mjs --watch",
     "check": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs",
-    "test:editor": "npm run build && node test/run-editor.mjs",
-    "package": "vsce package --allow-missing-repository"
+    "test": "bun test test/*.test.mjs",
+    "test:editor": "bun run build && bun test/run-editor.mjs",
+    "package": "bun run build && bunx --bun vsce package --no-dependencies --allow-missing-repository"
   },
   "dependencies": { "vscode-languageclient": "^9.0.1" },
   "overrides": { "@vscode/vsce": { "minimatch": "^11.0.5" } },

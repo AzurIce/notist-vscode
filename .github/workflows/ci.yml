@@ -7,10 +7,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
       - run: nix develop -c actionlint
-      - run: nix develop -c npm ci --include=dev
-      - run: nix develop -c npm run build
-      - run: nix develop -c npm test
-      - run: nix develop -c npm run package
+      - run: nix develop -c bun install --frozen-lockfile
+      - run: nix develop -c bun run build
+      - run: nix develop -c bun test
+      - run: nix develop -c bun run package
       - uses: actions/upload-artifact@v4
         with:
           name: notist-vscode-ci

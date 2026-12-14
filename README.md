@@ -15,7 +15,7 @@
 ## 安装与使用
 
 1. 安装启用了 `lsp` feature（默认启用）的 `notist` CLI，并确保它在 PATH 中（或在设置里指定 `notist.server.path`）。
-2. 从 [GitHub Releases](https://github.com/AzurIce/notist-vscode/releases) 下载 `dev-build` 或正式版的 `.vsix` 安装，或在本地执行 `npm run package` 打包。
+2. 从 [GitHub Releases](https://github.com/AzurIce/notist-vscode/releases) 下载 `dev-build` 或正式版的 `.vsix` 安装，或在本地执行 `bun run package` 打包。
 
 - 打开 `.not` / `.nmd` / `.notmd` 会自动启动 LSP。
 - 普通 `.md` / `.markdown` 默认保留内置 Markdown 关联：可在语言模式中切换为 **Notist Markdown** 以启用完整 LSP，或在含 `Notist.toml` 的项目中直接点击右上角预览按钮打开 Notist 预览。
@@ -37,17 +37,17 @@
 
 ## 开发与发布
 
-使用 Nix（`nix develop` / `direnv allow`）或 Node.js 22+：
+使用 Nix（`nix develop` / `direnv allow`）或 [Bun](https://bun.sh/)：
 
 ```sh
-npm ci
-npm run build
-npm test
-npm run package
+bun install
+bun run build
+bun test
+bun run package
 ```
 
-- 调试：在 VS Code 中打开本仓库按 `F5`，配合 `npm run watch`。
-- 真实编辑器测试：`VSCODE_EXECUTABLE=/path/to/code-electron NOTIST_BIN=/path/to/notist npm run test:editor`。
+- 调试：在 VS Code 中打开本仓库按 `F5`，配合 `bun run watch`。
+- 真实编辑器测试：`VSCODE_EXECUTABLE=/path/to/code-electron NOTIST_BIN=/path/to/notist bun run test:editor`。
 - **CI / VSIX 发布**：
   - 推送到 `main`（或手动触发 **Actions → Release**）会自动构建并更新滚动预发布版 [`dev-build`](https://github.com/AzurIce/notist-vscode/releases/tag/dev-build)（`notist-vscode-dev.vsix`）。
   - 推送与 `package.json` 版本一致的 `v*` tag（如 `v0.1.0`）会发布正式 GitHub Release。

@@ -66,17 +66,17 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
       - name: Install dependencies
-        run: nix develop -c npm ci --include=dev
+        run: nix develop -c bun install --frozen-lockfile
       - name: Check workflows and test
         run: |
           nix develop -c actionlint
-          nix develop -c npm test
+          nix develop -c bun test
       - name: Validate stable version
         if: needs.plan.outputs.channel == 'stable'
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          nix develop -c node -e '
+          nix develop -c bun -e '
             const version = require("./package.json").version;
             if (process.env.RELEASE_TAG !== "v" + version) {
               throw new Error("Release tag must match package.json version: v" + version);
@@ -93,7 +93,7 @@ jobs:
           if [[ "$CHANNEL" != stable ]]; then
             args+=(--pre-release)
           fi
-          nix develop -c npm run package -- "${args[@]}"
+          nix develop -c bun run package -- "${args[@]}"
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

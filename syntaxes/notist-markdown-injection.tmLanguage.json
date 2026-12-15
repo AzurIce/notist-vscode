@@ -24,12 +24,57 @@
       "patterns": [{ "include": "source.notist" }]
     },
     "annotation": {
-      "name": "meta.annotation.notist",
-      "begin": "(@!?)(\\()",
-      "beginCaptures": { "1": { "name": "punctuation.definition.annotation.notist" }, "2": { "name": "punctuation.section.parens.begin.notist" } },
-      "end": "\\)",
-      "endCaptures": { "0": { "name": "punctuation.section.parens.end.notist" } },
-      "patterns": [{ "include": "#arguments" }]
+      "patterns": [
+        {
+          "name": "meta.annotation.notist",
+          "begin": "(?<![\\p{L}\\p{N}_])(?=@(?:!?(?:\\{|[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?:\\(|[ \\t]*\\{))|![\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?=[ \\t]*(?:$|@))|[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?:[*~`\\[$#@])))|^[ \\t]*(?=@[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?:[ \\t]*(?:$|#)))",
+          "end": "(?!@)",
+          "patterns": [{ "include": "#annotation-item" }]
+        }
+      ]
+    },
+    "annotation-item": {
+      "patterns": [
+        {
+          "begin": "(@!?)(\\{)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.annotation.notist" },
+            "2": { "name": "punctuation.section.braces.begin.notist" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.braces.end.notist" } },
+          "patterns": [{ "include": "#arguments" }]
+        },
+        {
+          "begin": "(@!?)([\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*)([ \\t]*)(\\{)",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.annotation.notist" },
+            "2": { "name": "support.type.notist" },
+            "4": { "name": "punctuation.section.braces.begin.notist" }
+          },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.braces.end.notist" } },
+          "patterns": [{ "include": "#arguments" }]
+        },
+        {
+          "begin": "(@!?)([\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*)(\\()",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.annotation.notist" },
+            "2": { "name": "support.type.notist" },
+            "3": { "name": "punctuation.section.parens.begin.notist" }
+          },
+          "end": "\\)",
+          "endCaptures": { "0": { "name": "punctuation.section.parens.end.notist" } },
+          "patterns": [{ "include": "#arguments" }]
+        },
+        {
+          "match": "(@!?)([\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*)",
+          "captures": {
+            "1": { "name": "punctuation.definition.annotation.notist" },
+            "2": { "name": "support.type.notist" }
+          }
+        }
+      ]
     },
     "expr-interp": {
       "name": "meta.interpolation.notist",

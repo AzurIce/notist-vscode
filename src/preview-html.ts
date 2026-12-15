@@ -2,6 +2,7 @@ export interface PreviewShellOptions {
   cspSource: string;
   nonce: string;
   title: string;
+  assetOrigin?: string;
 }
 
 function escapeHtml(raw: string): string {
@@ -12,13 +13,15 @@ function escapeHtml(raw: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export function buildPreviewHtml({ cspSource, nonce, title }: PreviewShellOptions): string {
+export function buildPreviewHtml({ cspSource, nonce, title, assetOrigin }: PreviewShellOptions): string {
+  const extraOrigin = assetOrigin ? ` ${assetOrigin}` : '';
   const csp = [
     "default-src 'none'",
-    `img-src ${cspSource} https: http: data:`,
-    `style-src ${cspSource} 'unsafe-inline'`,
-    `font-src ${cspSource} data:`,
-    `script-src 'nonce-${nonce}' ${cspSource} 'wasm-unsafe-eval'`,
+    `img-src ${cspSource}${extraOrigin} https: http: data:`,
+    `style-src ${cspSource}${extraOrigin} 'unsafe-inline'`,
+    `font-src ${cspSource}${extraOrigin} data:`,
+    `script-src 'nonce-${nonce}' ${cspSource}${extraOrigin} 'wasm-unsafe-eval'`,
+    `connect-src ${cspSource}${extraOrigin}`,
   ].join('; ');
 
   return `<!DOCTYPE html>
@@ -589,6 +592,9 @@ export function buildPreviewHtml({ cspSource, nonce, title }: PreviewShellOption
           }
           if (Array.isArray(msg.missingData) && msg.missingData.length > 0) {
             warnings.push('Missing data files: ' + msg.missingData.join(', '));
+          }
+          if (Array.isArray(msg.missingAssets) && msg.missingAssets.length > 0) {
+            warnings.push('Missing assets: ' + msg.missingAssets.join(', '));
           }
           if (warnings.length > 0) {
             showBanner('warning', 'Incomplete dependencies', warnings.join('\\n'));

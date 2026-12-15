@@ -3,7 +3,9 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import { buildPreviewHtml } from './preview-html';
+import { isPackageAssetPath, PreviewAssetProxy } from './preview-proxy';
 import {
+  isSafeAssetBaseUrl,
   supportsRenderDocument,
   type MathRenderMode,
   type RenderDocumentParams,
@@ -74,12 +76,14 @@ export class NotistPreviewManager implements vscode.Disposable {
   private renderSeq = 0;
   private ignoreEditorScrollUntil = 0;
   private versionRetryCount = 0;
+  private readonly assetProxy: PreviewAssetProxy;
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(
     private readonly resolveClient: ResolvePreviewClient,
     private readonly output: vscode.OutputChannel,
   ) {
+    this.assetProxy = new PreviewAssetProxy(output);
     const maybePush = (disposable: vscode.Disposable | undefined): void => {
       if (disposable) this.disposables.push(disposable);
     };
@@ -162,7 +166,17 @@ export class NotistPreviewManager implements vscode.Disposable {
     const title = `Preview ${path.basename(doc.uri.fsPath)}`;
     if (!this.panel) {
       this.webviewReady = false;
+      try {
+        await this.assetProxy.ensureStarted();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.output.appendLine(`Notist preview: local asset proxy unavailable (${message}); falling back to webview URI.`);
+      }
       const resourceRoots = this.collectResourceRoots(root);
+      const portMapping =
+        this.assetProxy.port > 0
+          ? [{ webviewPort: this.assetProxy.port, extensionHostPort: this.assetProxy.port }]
+          : undefined;
       const panel = vscode.window.createWebviewPanel(
         'notist.preview',
         title,
@@ -171,6 +185,7 @@ export class NotistPreviewManager implements vscode.Disposable {
           enableScripts: true,
           retainContextWhenHidden: true,
           localResourceRoots: resourceRoots,
+          ...(portMapping ? { portMapping } : {}),
         },
       );
       this.panel = panel;
@@ -178,6 +193,7 @@ export class NotistPreviewManager implements vscode.Disposable {
         if (this.panel === panel) {
           this.panel = undefined;
           this.webviewReady = false;
+          this.assetProxy.setContext(undefined);
           this.clearTimer();
         }
       });
@@ -189,6 +205,7 @@ export class NotistPreviewManager implements vscode.Disposable {
         cspSource: panel.webview.cspSource,
         nonce,
         title,
+        assetOrigin: this.assetProxy.port > 0 ? this.assetProxy.origin : undefined,
       });
     } else {
       this.panel.title = title;
@@ -206,6 +223,7 @@ export class NotistPreviewManager implements vscode.Disposable {
     this.clearTimer();
     this.panel?.dispose();
     this.panel = undefined;
+    this.assetProxy.dispose();
     for (const d of this.disposables) {
       d.dispose();
     }
@@ -442,14 +460,25 @@ export class NotistPreviewManager implements vscode.Disposable {
     }
 
     const cfg = readPreviewConfig(targetUri);
-    const assetBaseUrl = panel.webview.asWebviewUri(root).toString();
+    let assetBaseUrl: string | undefined;
+    if (this.assetProxy.port > 0) {
+      this.assetProxy.setContext({
+        client,
+        docUri: targetUri.toString(),
+        rootFsPath: root.fsPath,
+      });
+      assetBaseUrl = this.assetProxy.baseUrl;
+    } else {
+      const candidate = panel.webview.asWebviewUri(root).toString();
+      assetBaseUrl = isSafeAssetBaseUrl(candidate) ? candidate : undefined;
+    }
     const params: RenderDocumentParams = {
       uri: targetUri.toString(),
       // Documents in plain `markdown` language mode are not synchronized via LSP `didOpen`/`didChange`,
       // so pass their current unsaved buffer text inline.
       ...(document.languageId === 'notist-markdown' ? {} : { text: document.getText() }),
       render: {
-        assetBaseUrl,
+        ...(assetBaseUrl ? { assetBaseUrl } : {}),
         mathMode: cfg.mathMode,
       },
       sourceMap: true,
@@ -491,12 +520,22 @@ export class NotistPreviewManager implements vscode.Disposable {
         panel.title = `Preview ${path.basename(targetUri.fsPath)}`;
       }
 
-      const components: WebviewComponentPayload[] = (response.components ?? []).map((comp) => ({
-        ...comp,
-        entryUri: comp.entryPath
-          ? panel.webview.asWebviewUri(vscode.Uri.file(path.resolve(root.fsPath, comp.entryPath))).toString()
-          : null,
-      }));
+      const components: WebviewComponentPayload[] = (response.components ?? []).map((comp) => {
+        let entryUri: string | null = null;
+        if (comp.entryPath) {
+          if (this.assetProxy.port > 0) {
+            entryUri = this.assetProxy.assetUrl(comp.entryPath);
+          } else if (!isPackageAssetPath(comp.entryPath)) {
+            entryUri = panel.webview
+              .asWebviewUri(vscode.Uri.file(path.resolve(root.fsPath, comp.entryPath)))
+              .toString();
+          }
+        }
+        return {
+          ...comp,
+          entryUri,
+        };
+      });
 
       void panel.webview.postMessage({
         type: 'render',
@@ -506,6 +545,7 @@ export class NotistPreviewManager implements vscode.Disposable {
         error: response.error,
         missingImports: response.missingImports ?? [],
         missingData: response.missingData ?? [],
+        missingAssets: response.missingAssets ?? [],
       });
     } catch (error) {
       if (seq !== this.renderSeq || this.panel !== panel) return;

@@ -6,6 +6,10 @@ import {
   NotistPreviewManager,
   type PreviewClientHandle,
 } from './preview';
+import {
+  NOTIST_VIRTUAL_SCHEMES,
+  NotistVirtualDocumentProvider,
+} from './virtual-documents';
 
 const languages = new Set(['notist', 'notist-markdown']);
 const clients = new Map<string, { client: LanguageClient; root: vscode.Uri; watchers: vscode.FileSystemWatcher[] }>();
@@ -13,6 +17,7 @@ let pending = Promise.resolve();
 let disposed = false;
 let output: vscode.OutputChannel;
 let previewManager: NotistPreviewManager | undefined;
+let virtualDocumentProvider: NotistVirtualDocumentProvider | undefined;
 
 function enqueue(task: () => Promise<void>): Promise<void> {
   pending = pending.then(task).catch((error: unknown) => {
@@ -67,7 +72,7 @@ async function ensureClient(
   const server: ServerOptions = { command, args, options: { cwd: root.fsPath } };
   const watchers = [
     vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**/*.{not,nmd,notmd,md,markdown}')),
-    vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**/Notist.toml')),
+    vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '**/Notist.{toml,lock}')),
   ];
   const options: LanguageClientOptions = {
     documentSelector: [...languages].map(language => ({
@@ -138,13 +143,47 @@ async function startOpenDocuments(): Promise<void> {
   }
 }
 
+async function resolveVirtualDocumentClients(): Promise<LanguageClient[]> {
+  await pending;
+  const ordered: LanguageClient[] = [];
+  const seen = new Set<LanguageClient>();
+  const activeDoc = vscode.window.activeTextEditor?.document;
+  if (activeDoc && activeDoc.uri.scheme === 'file') {
+    const folder = vscode.workspace.getWorkspaceFolder(activeDoc.uri);
+    const root = folder?.uri ?? vscode.Uri.file(path.dirname(activeDoc.uri.fsPath));
+    const preferred = clients.get(root.toString());
+    if (preferred) {
+      ordered.push(preferred.client);
+      seen.add(preferred.client);
+    }
+  }
+  for (const entry of clients.values()) {
+    if (!seen.has(entry.client)) {
+      ordered.push(entry.client);
+      seen.add(entry.client);
+    }
+  }
+  return ordered;
+}
+
 export function activate(context: vscode.ExtensionContext): Promise<void> {
   disposed = false;
   output = vscode.window.createOutputChannel('Notist');
   previewManager = new NotistPreviewManager(resolvePreviewClient, output);
+  virtualDocumentProvider = new NotistVirtualDocumentProvider(resolveVirtualDocumentClients, output);
+  const virtualRegistrations: vscode.Disposable[] = [];
+  if (typeof vscode.workspace.registerTextDocumentContentProvider === 'function') {
+    for (const scheme of NOTIST_VIRTUAL_SCHEMES) {
+      virtualRegistrations.push(
+        vscode.workspace.registerTextDocumentContentProvider(scheme, virtualDocumentProvider),
+      );
+    }
+  }
   context.subscriptions.push(
     output,
     previewManager,
+    virtualDocumentProvider,
+    ...virtualRegistrations,
     vscode.workspace.onDidOpenTextDocument(document => { void enqueue(() => start(document)); }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => { void enqueue(startOpenDocuments); }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -174,12 +213,15 @@ async function restart(): Promise<void> {
   await stop();
   await startOpenDocuments();
   previewManager?.refresh();
+  virtualDocumentProvider?.refreshOpenDocuments();
 }
 
 export async function deactivate(): Promise<void> {
   disposed = true;
   previewManager?.dispose();
   previewManager = undefined;
+  virtualDocumentProvider?.dispose();
+  virtualDocumentProvider = undefined;
   await pending;
   await stop();
 }

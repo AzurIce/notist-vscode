@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import * as fsPromises from 'node:fs/promises';
+import * as http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -41,6 +44,7 @@ function createPreviewHarness(options = {}) {
   };
 
   let renderDocumentSupported = options.renderDocumentSupported ?? true;
+  let packageAssetResponder = options.packageAssetResponder ?? (() => null);
   let renderResponder = options.renderResponder ?? ((params) => ({
     version: 1,
     html: `<section data-notist-line="0"><h1 data-notist-line="0" data-notist-start="0">Hello</h1><p data-notist-line="2" data-notist-start="9">Body</p></section>`,
@@ -58,6 +62,8 @@ function createPreviewHarness(options = {}) {
     error: null,
     missingImports: [],
     missingData: [],
+    missingAssets: [],
+    packageAssets: [],
   }));
 
   const uri = (file) => ({
@@ -66,7 +72,8 @@ function createPreviewHarness(options = {}) {
     toString: () => pathToFileURL(file).href,
   });
 
-  const folders = ['/project/a'].map((file, index) => ({
+  const folderPaths = options.folders ?? ['/project/a'];
+  const folders = folderPaths.map((file, index) => ({
     uri: uri(file),
     name: path.basename(file),
     index,
@@ -139,6 +146,8 @@ function createPreviewHarness(options = {}) {
               editorDecor: true,
               evalWidgets: true,
               renderDocument: renderDocumentSupported,
+              readPackageAsset: true,
+              readVirtualDocument: true,
             },
           },
         },
@@ -155,6 +164,9 @@ function createPreviewHarness(options = {}) {
       requests.push({ method, params });
       if (method === 'notist/renderDocument') {
         return renderResponder(params);
+      }
+      if (method === 'notist/readPackageAsset') {
+        return packageAssetResponder(params);
       }
       return null;
     }
@@ -283,6 +295,8 @@ function createPreviewHarness(options = {}) {
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module,
     exports: module.exports,
+    Buffer,
+    URL,
     setTimeout,
     clearTimeout,
     require: (name) =>
@@ -294,7 +308,11 @@ function createPreviewHarness(options = {}) {
             ? path
             : name === 'node:crypto'
               ? crypto
-              : null,
+              : name === 'node:http'
+                ? http
+                : name === 'node:fs/promises'
+                  ? fsPromises
+                  : null,
   });
 
   return {
@@ -346,13 +364,16 @@ test('openPreviewToSide renders via notist/renderDocument, maps assets & compone
   assert.equal(h.requests[0].method, 'notist/renderDocument');
   assert.equal(h.requests[0].params.sourceMap, true);
   assert.equal(h.requests[0].params.text, undefined);
-  assert.equal(h.requests[0].params.render.assetBaseUrl, 'https://webview.local/project/a');
+  const assetBaseUrl = h.requests[0].params.render.assetBaseUrl;
+  assert.match(assetBaseUrl, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}$/);
+  assert.ok(panel.panelOptions.portMapping?.length === 1);
+  assert.match(panel.webview.html, /connect-src/);
 
   const renderMsg = panel.posted.find((m) => m.type === 'render');
   assert.ok(renderMsg);
   assert.equal(renderMsg.title, 'Hello');
   assert.equal(panel.title, 'Preview Hello');
-  assert.equal(renderMsg.components[0].entryUri, 'https://webview.local/project/a/lib/card.js');
+  assert.equal(renderMsg.components[0].entryUri, `${assetBaseUrl}/lib/card.js`);
 
   // Switching active editor to a `.not` file keeps the preview pinned on `doc.nmd`,
   // and editing the `.not` file triggers a live re-render of `doc.nmd`!
@@ -470,4 +491,117 @@ test('preview warns when CLI lacks renderDocument capability or workspace is unt
   assert.equal(hUntrusted.instances.length, 0);
   assert.equal(hUntrusted.warnings.length, 1);
   await hUntrusted.deactivate();
+});
+
+test('local preview proxy serves /_notist/pkgs/* via notist/readPackageAsset and workspace assets safely', async () => {
+  const tmpDir = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'notist-preview-proxy-'));
+  try {
+    await fsPromises.mkdir(path.join(tmpDir, 'assets'), { recursive: true });
+    await fsPromises.writeFile(path.join(tmpDir, 'assets', 'local.svg'), '<svg/>', 'utf8');
+
+    const jsSource = 'export default class DemoCard extends HTMLElement {}';
+    const wasmBytes = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const assets = new Map([
+      ['_notist/pkgs/demo-1234/entry.js', { mimeType: 'text/javascript; charset=utf-8', bytes: Buffer.from(jsSource, 'utf8') }],
+      ['_notist/pkgs/demo-1234/engine.wasm', { mimeType: 'application/wasm', bytes: wasmBytes }],
+      ['_notist/pkgs/demo-1234/logo.png', { mimeType: 'image/png', bytes: pngBytes }],
+    ]);
+
+    const h = createPreviewHarness({
+      folders: [tmpDir],
+      renderResponder: (params) => ({
+        version: 1,
+        html: `<img src="${params.render.assetBaseUrl}/_notist/pkgs/demo-1234/logo.png">`,
+        title: 'Pkg Demo',
+        headings: [],
+        components: [
+          {
+            tag: 'notist-demo-card',
+            modulePath: 'demo/lib.not',
+            name: 'card',
+            entryPath: '_notist/pkgs/demo-1234/entry.js',
+            scriptCandidates: ['_notist/pkgs/demo-1234/entry.js'],
+          },
+        ],
+        error: null,
+        missingImports: [],
+        missingData: [],
+        missingAssets: [],
+        packageAssets: [...assets.keys()],
+      }),
+      packageAssetResponder: (params) => {
+        const item = assets.get(params.assetPath);
+        if (!item) throw new Error(`unauthorized asset ${params.assetPath}`);
+        return {
+          assetPath: params.assetPath,
+          mimeType: item.mimeType,
+          encoding: 'base64',
+          content: item.bytes.toString('base64'),
+        };
+      },
+    });
+
+    const mdDoc = h.makeDoc(path.join(tmpDir, 'doc.nmd'), 'notist-markdown', '# Pkg Demo\n');
+    h.workspace.textDocuments = [mdDoc];
+    h.window.activeTextEditor = { document: mdDoc, viewColumn: 1 };
+
+    await h.activate();
+    await h.commands['notist.openPreviewToSide']();
+    const panel = h.panels[0];
+    await panel.webview._receive({ type: 'ready' });
+    await flush();
+
+    const renderReq = h.requests.find((r) => r.method === 'notist/renderDocument');
+    const baseUrl = renderReq.params.render.assetBaseUrl;
+    const renderMsg = panel.posted.find((m) => m.type === 'render');
+    assert.equal(renderMsg.components[0].entryUri, `${baseUrl}/_notist/pkgs/demo-1234/entry.js`);
+
+    // 1. JS/ESM package asset via notist/readPackageAsset
+    const jsRes = await fetch(`${baseUrl}/_notist/pkgs/demo-1234/entry.js`);
+    assert.equal(jsRes.status, 200);
+    assert.equal(jsRes.headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.equal(jsRes.headers.get('access-control-allow-origin'), '*');
+    assert.equal(await jsRes.text(), jsSource);
+
+    // 2. WASM package asset via notist/readPackageAsset
+    const wasmRes = await fetch(`${baseUrl}/_notist/pkgs/demo-1234/engine.wasm`);
+    assert.equal(wasmRes.status, 200);
+    assert.equal(wasmRes.headers.get('content-type'), 'application/wasm');
+    assert.deepEqual(Buffer.from(await wasmRes.arrayBuffer()), wasmBytes);
+
+    // 3. Image package asset via notist/readPackageAsset
+    const pngRes = await fetch(`${baseUrl}/_notist/pkgs/demo-1234/logo.png`);
+    assert.equal(pngRes.status, 200);
+    assert.equal(pngRes.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await pngRes.arrayBuffer()), pngBytes);
+
+    // Verify LSP received document URI + normalized assetPath
+    const pkgReq = h.requests.find((r) => r.method === 'notist/readPackageAsset');
+    assert.equal(pkgReq.params.uri, mdDoc.uri.toString());
+    assert.equal(pkgReq.params.assetPath, '_notist/pkgs/demo-1234/entry.js');
+
+    // 4. Unauthorized package asset returns 404
+    const unauthRes = await fetch(`${baseUrl}/_notist/pkgs/demo-1234/secret.txt`);
+    assert.equal(unauthRes.status, 404);
+
+    // 5. Workspace local asset is served with correct MIME type
+    const svgRes = await fetch(`${baseUrl}/assets/local.svg`);
+    assert.equal(svgRes.status, 200);
+    assert.equal(svgRes.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(await svgRes.text(), '<svg/>');
+
+    // 6. Wrong session token is rejected with 403
+    const origin = new URL(baseUrl).origin;
+    const badTokenRes = await fetch(`${origin}/wrong-token/assets/local.svg`);
+    assert.equal(badTokenRes.status, 403);
+
+    // 7. Path traversal is rejected
+    const traversalRes = await fetch(`${baseUrl}/..%2f..%2fetc%2fpasswd`);
+    assert.equal(traversalRes.status, 400);
+
+    await h.deactivate();
+  } finally {
+    await fsPromises.rm(tmpDir, { recursive: true, force: true });
+  }
 });

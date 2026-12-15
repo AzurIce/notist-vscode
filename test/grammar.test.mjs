@@ -44,24 +44,33 @@ function hasScope(line, text, scope) {
   assert.ok(token?.scopes.includes(scope), `${text}: expected ${scope}, got ${token?.scopes}`);
 }
 
-test('notist code declarations, methods, strings, generics, comments and embedded content', async () => {
+test('notist code declarations, structs, paths, methods, strings, generics, comments and embedded content', async () => {
   const lines = await tokenize(
-    'import "./math.not" as m;\nfn Block.banner<C: Type>(self, x: C) -> Block where C == Inline {\n let value = r##"raw"##;\n let text = """multi\nline""";\n let nums = (1_000, 2);\n callout("tip")[ #x and #strong[Hello] ]\n}',
+    'import "./math.not" as m;\nstruct Wide;\nstruct Tag(String);\nstruct Agent { human: Bool = false, cover: Path = p"./cover.png" }\nfn Block.banner<C: Type>(self, x: C) -> Block where C == Inline {\n let value = r##"raw"##;\n let text = """multi\nline""";\n let nums = (1_000, 2);\n let a = Agent { human: true };\n let p = p"./data.json";\n callout("tip")[ #x and #strong[Hello] ]\n}',
     'source.notist',
   );
   hasScope(lines[0], 'import', 'keyword.control.notist');
   hasScope(lines[0], './math.not', 'string.quoted.double.notist');
-  hasScope(lines[1], 'fn', 'keyword.control.notist');
-  hasScope(lines[1], 'Block', 'support.type.notist');
-  hasScope(lines[1], 'banner', 'entity.name.function.notist');
-  hasScope(lines[1], 'self', 'variable.language.self.notist');
-  hasScope(lines[1], 'where', 'keyword.control.notist');
-  hasScope(lines[2], 'raw', 'string.quoted.double.raw.notist');
-  hasScope(lines[4], 'line', 'string.quoted.triple.notist');
-  hasScope(lines[5], '1_000', 'constant.numeric.notist');
-  hasScope(lines[6], 'callout', 'entity.name.function.notist');
-  hasScope(lines[6], 'x', 'variable.other.notist');
-  hasScope(lines[6], 'strong', 'entity.name.function.notist');
+  hasScope(lines[1], 'struct', 'keyword.control.notist');
+  hasScope(lines[1], 'Wide', 'entity.name.type.struct.notist');
+  hasScope(lines[2], 'Tag', 'entity.name.type.struct.notist');
+  hasScope(lines[3], 'Agent', 'entity.name.type.struct.notist');
+  hasScope(lines[3], 'human', 'variable.other.property.notist');
+  hasScope(lines[3], './cover.png', 'string.quoted.double.path.notist');
+  hasScope(lines[4], 'fn', 'keyword.control.notist');
+  hasScope(lines[4], 'Block', 'support.type.notist');
+  hasScope(lines[4], 'banner', 'entity.name.function.notist');
+  hasScope(lines[4], 'self', 'variable.language.self.notist');
+  hasScope(lines[4], 'where', 'keyword.control.notist');
+  hasScope(lines[5], 'raw', 'string.quoted.double.raw.notist');
+  hasScope(lines[7], 'line', 'string.quoted.triple.notist');
+  hasScope(lines[8], '1_000', 'constant.numeric.notist');
+  hasScope(lines[9], 'Agent', 'support.type.notist');
+  hasScope(lines[9], 'human', 'variable.other.property.notist');
+  hasScope(lines[10], './data.json', 'string.quoted.double.path.notist');
+  hasScope(lines[11], 'callout', 'entity.name.function.notist');
+  hasScope(lines[11], 'x', 'variable.other.notist');
+  hasScope(lines[11], 'strong', 'entity.name.function.notist');
 });
 
 test('nested block comments and URLs in code', async () => {
@@ -83,15 +92,46 @@ test('hyphenated identifiers do not contain keywords or numeric literals', async
   assert.ok(!scopes.includes('constant.numeric.notist'));
 });
 
-test('Notist Markdown injection highlights calls, imports, annotations and #(expr)', async () => {
-  const lines = await tokenize('#import "./lib.not": badge;\n#pele.diagram(r#"raw"#)\n@!(title: "Doc", tags: ("a", "b"))\n@(id: "intro")\nValue: #(1 + 2)', 'notist.markdown.injection');
+test('Notist Markdown injection highlights calls, imports, next-gen annotations, paths, and #(expr)', async () => {
+  const lines = await tokenize(
+    [
+      '#import "notist/ssg": Page',
+      '#import "./lib.not": badge;',
+      '#pele.diagram(r#"raw"#)',
+      '@!{ title: "Doc", cover: p"./banner.png" }',
+      '@!meta.Agent { human: true }',
+      '@Wide',
+      '@Tag("rust")',
+      '@{ id: "intro" }',
+      'Inline @Wide@Tag("a")@{ class: "hi" }**bold** and foo@bar.com and @Alice and @Bob (lead)',
+      'Value: #(1 + 2)',
+    ].join('\n'),
+    'notist.markdown.injection',
+  );
   hasScope(lines[0], 'import', 'keyword.control.notist');
-  hasScope(lines[0], './lib.not', 'string.quoted.double.notist');
-  hasScope(lines[1], 'pele.diagram', 'entity.name.function.notist');
-  hasScope(lines[1], 'raw', 'string.quoted.double.raw.notist');
-  hasScope(lines[2], 'title', 'variable.parameter.notist');
-  hasScope(lines[3], 'id', 'variable.parameter.notist');
-  hasScope(lines[4], '1', 'constant.numeric.notist');
+  hasScope(lines[0], 'notist/ssg', 'string.quoted.double.notist');
+  hasScope(lines[0], 'Page', 'support.type.notist');
+  hasScope(lines[1], 'import', 'keyword.control.notist');
+  hasScope(lines[1], './lib.not', 'string.quoted.double.notist');
+  hasScope(lines[2], 'pele.diagram', 'entity.name.function.notist');
+  hasScope(lines[2], 'raw', 'string.quoted.double.raw.notist');
+  hasScope(lines[3], 'title', 'variable.parameter.notist');
+  hasScope(lines[3], './banner.png', 'string.quoted.double.path.notist');
+  hasScope(lines[4], 'meta.Agent', 'support.type.notist');
+  hasScope(lines[4], 'human', 'variable.parameter.notist');
+  hasScope(lines[5], 'Wide', 'support.type.notist');
+  hasScope(lines[6], 'Tag', 'support.type.notist');
+  hasScope(lines[6], 'rust', 'string.quoted.double.notist');
+  hasScope(lines[7], 'id', 'variable.parameter.notist');
+  hasScope(lines[8], 'Wide', 'support.type.notist');
+  hasScope(lines[8], 'Tag', 'support.type.notist');
+  hasScope(lines[8], 'class', 'variable.parameter.notist');
+  for (const prose of ['foo@bar.com', '@Alice', '@Bob']) {
+    const offset = lines[8].line.indexOf(prose);
+    const token = lines[8].tokens.find(t => t.startIndex <= offset && t.endIndex > offset);
+    assert.ok(!token?.scopes.includes('meta.annotation.notist'), `${prose} must remain prose`);
+  }
+  hasScope(lines[9], '1', 'constant.numeric.notist');
 });
 
 test('Notist injection works inside real Markdown and leaves headings and code opaque', { skip: !process.env.VSCODE_MARKDOWN_GRAMMAR }, async () => {

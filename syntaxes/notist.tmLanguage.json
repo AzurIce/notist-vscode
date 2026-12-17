@@ -32,7 +32,7 @@
     ] },
     "escapes": { "name": "constant.character.escape.notist", "match": "\\\\." },
     "comments": { "patterns": [
-      { "name": "comment.line.double-slash.notist", "begin": "(?<!:)//", "end": "$" },
+      { "name": "comment.line.double-slash.notist", "begin": "//", "end": "$" },
       { "include": "#block-comment" }
     ] },
     "block-comment": { "name": "comment.block.notist", "begin": "/\\*", "end": "\\*/", "patterns": [{ "include": "#block-comment" }] },
@@ -43,8 +43,7 @@
       "end": "\\]",
       "endCaptures": { "0": { "name": "punctuation.section.brackets.end.notist" } },
       "patterns": [
-        { "include": "notist.markdown.injection#content-inner" },
-        { "include": "text.html.markdown.notist" }
+        { "include": "notist.markdown.injection#content-inner" }
       ]
     },
     "parentheses": { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "source.notist" }] },

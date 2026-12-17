@@ -12,6 +12,21 @@
   - 编辑关联的 `.not` 模块时，预览保持锁定在当前文档并自动刷新。
   - 支持双向滚动同步、点击预览跳源码、工作区相对图片加载、锚点/本地链接跳转与自定义 Web Components 动态加载。
 
+## 属性注解
+
+文档注解以行首的 `@!` 开始，元素注解使用 `@`。两者都支持 Unit、Tuple 和具名结构体，以及显式 `Data` 字典和 `{ ... }` 简写。
+
+```nmd
+@!meta.Agent { human: true }
+@!{ title: "Guide" }
+@Data { id: "intro" }
+# Introduction
+
+@Wide@Tag("rust")@{ class: "hi" }**示例** 和 [文档](https://example.org)。
+```
+
+裸类型名需要独立成行或紧接行内目标。邮箱、`联系 @Alice`、`中文@Tag(1)` 和转义的 `\@Tag(1)` 保留正文样式。扩展使用 TextMate 语法，离线时也能高亮注解和 `.not` 内容字面量中的 Markdown。
+
 ## 安装与使用
 
 1. 安装启用了 `lsp` feature（默认启用）的 `notist` CLI，并确保它在 PATH 中（或在设置里指定 `notist.server.path`）。
@@ -46,6 +61,7 @@ bun test
 bun run package
 ```
 
+- 将 `VSCODE_MARKDOWN_GRAMMAR` 设为 VS Code 自带的 `extensions/markdown-basics/syntaxes/markdown.tmLanguage.json` 的完整路径后运行 `bun test`，可同时检查 Markdown 注入、链接和代码块。
 - 调试：在 VS Code 中打开本仓库按 `F5`，配合 `bun run watch`。
 - 真实编辑器测试：`VSCODE_EXECUTABLE=/path/to/code-electron NOTIST_BIN=/path/to/notist bun run test:editor`。
 - **CI / VSIX 发布**：

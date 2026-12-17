@@ -142,3 +142,67 @@ test('Notist injection works inside real Markdown and leaves headings and code o
     assert.ok(!line.tokens.some(token => token.scopes.includes('entity.name.function.notist')));
   }
 });
+
+function markedText(line, scope) {
+  return line.tokens
+    .filter(token => token.scopes.includes(scope))
+    .map(token => line.line.slice(token.startIndex, token.endIndex));
+}
+
+test('only attributes in their Markdown context receive annotation scopes', async () => {
+  const lines = await tokenize([
+    '  @!meta.Wide',
+    '@!meta.Agent {',
+    '  human: true,',
+    '  cover: p"./cover.png",',
+    '}',
+    '@Data { id: "intro", data-level: "1" }',
+    '@A@B #para[Hello]',
+    '中文，@meta.Tag("a")@Wide@{ class: "hi" }**bold**',
+    'text @Tag(1)@Alice',
+    '中文@Tag(1) foo@bar.com x_@A(1) ７@A(1) contact @Alice and @Bob (lead)',
+    'Prose @!{ id: "no" } @!Tag(1) @A@Bob meet',
+    '\\@Tag(1) @坏名(1) @bad-name(1) @(id: "old") @!(title: "old")',
+    '# @!Tag(1)',
+  ].join('\n'), 'notist.markdown.injection');
+  const marker = 'punctuation.definition.annotation.notist';
+  assert.deepEqual(markedText(lines[0], marker), ['@!']);
+  hasScope(lines[1], 'meta.Agent', 'support.type.notist');
+  hasScope(lines[2], 'human', 'variable.parameter.notist');
+  hasScope(lines[3], './cover.png', 'string.quoted.double.path.notist');
+  hasScope(lines[5], 'data-level', 'variable.parameter.notist');
+  assert.deepEqual(markedText(lines[6], marker), ['@', '@']);
+  assert.deepEqual(markedText(lines[7], marker), ['@', '@', '@']);
+  assert.deepEqual(markedText(lines[7], 'support.type.notist'), ['meta.Tag', 'Wide']);
+  assert.deepEqual(markedText(lines[8], 'support.type.notist'), ['Tag']);
+  for (const line of lines.slice(9)) {
+    assert.deepEqual(markedText(line, 'meta.annotation.notist'), [], line.line);
+  }
+});
+
+test('code literals retain inline calls and annotations and return to code at the closing bracket', async () => {
+  const [line] = await tokenize('fn label(x: String) -> Inline { [Hi #x @Wide@Tag(1)**bold** #show[hello]]; let done = true; }');
+  hasScope(line, '#x', 'punctuation.definition.function.notist');
+  hasScope(line, 'Wide', 'support.type.notist');
+  hasScope(line, 'Tag', 'support.type.notist');
+  hasScope(line, 'show', 'entity.name.function.notist');
+  hasScope(line, 'let', 'keyword.control.notist');
+});
+
+test('Markdown links, code and escaped mentions do not leak Notist scopes', { skip: !process.env.VSCODE_MARKDOWN_GRAMMAR }, async () => {
+  const lines = await tokenize([
+    '[components](https://example.org/@Tag(1))：KaTeX、Typst **after**',
+    '',
+    '中文@Tag(1) `@Tag(2)` \\@Tag(3) and @!Tag(4) and @Wide**bold**',
+    '',
+    '```text',
+    '@Tag(5)',
+    '```',
+  ].join('\n'), 'text.html.markdown.notist');
+  hasScope(lines[0], 'https:', 'markup.underline.link.markdown');
+  hasScope(lines[0], 'after', 'markup.bold.markdown');
+  assert.deepEqual(markedText(lines[0], 'meta.annotation.notist'), []);
+  assert.deepEqual(markedText(lines[0], 'comment.line.double-slash.notist'), []);
+  assert.deepEqual(markedText(lines[2], 'support.type.notist'), ['Wide']);
+  assert.deepEqual(markedText(lines[5], 'meta.annotation.notist'), []);
+});

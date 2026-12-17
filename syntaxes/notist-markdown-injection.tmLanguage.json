@@ -1,19 +1,24 @@
 {
   "scopeName": "notist.markdown.injection",
-  "injectionSelector": "L:text.html.markdown.notist -markup.inline.raw -markup.fenced_code -markup.raw -comment -meta.function-call.notist -meta.annotation.notist -meta.import.notist",
+  "injectionSelector": "L:text.html.markdown.notist -markup.inline.raw -markup.fenced_code -markup.raw -markup.underline.link -comment -meta.function-call.notist -meta.annotation.notist -meta.import.notist",
   "patterns": [
     { "include": "#import" },
+    { "include": "#document-annotation" },
     { "include": "#annotation" },
     { "include": "#expr-interp" },
     { "include": "#call" }
   ],
   "repository": {
     "content-inner": {
+      "comment": "A Markdown paragraph can consume the closing bracket and bare references in a Notist content literal. Include its inline rules directly.",
       "patterns": [
         { "include": "#annotation" },
         { "include": "#expr-interp" },
         { "include": "#call" },
-        { "include": "#reference" }
+        { "include": "#reference" },
+        { "include": "text.html.markdown#fenced_code_block" },
+        { "include": "text.html.markdown#heading" },
+        { "include": "text.html.markdown#inline" }
       ]
     },
     "import": {
@@ -23,12 +28,27 @@
       "end": ";|$",
       "patterns": [{ "include": "source.notist" }]
     },
+    "document-annotation": {
+      "comment": "A document annotation starts at the beginning of a Markdown line.",
+      "name": "meta.annotation.notist",
+      "begin": "^ {0,3}(?=@!(?:\\{|[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*(?:\\(|[ \\t]*\\{|[ \\t]*$)))",
+      "end": "(?!@)",
+      "patterns": [{ "include": "#annotation-item" }]
+    },
     "annotation": {
       "patterns": [
         {
+          "comment": "Standalone unit annotations can precede a block call.",
           "name": "meta.annotation.notist",
-          "begin": "(?<![\\p{L}\\p{N}_])(?=@(?:!?(?:\\{|[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?:\\(|[ \\t]*\\{))|![\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?=[ \\t]*(?:$|@))|[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?:[*~`\\[$#@])))|^[ \\t]*(?=@[\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*(?:[ \\t]*(?:$|#)))",
+          "begin": "^ {0,3}(?=(?:@[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)+[ \\t]*(?:$|#))",
           "end": "(?!@)",
+          "patterns": [{ "include": "#annotation-item" }]
+        },
+        {
+          "comment": "An inline chain must lead to a constructor or an adjacent target. Recheck the boundary after a delimited value.",
+          "name": "meta.annotation.notist",
+          "begin": "(?<![\\p{Alphabetic}\\p{N}_\\\\])(?=(?:@[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)*@(?:\\{|[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*(?:\\(|[ \\t]*\\{|[*~`\\[$#])))",
+          "end": "(?!@)|(?<=[)}])(?!\\G)",
           "patterns": [{ "include": "#annotation-item" }]
         }
       ]
@@ -46,7 +66,7 @@
           "patterns": [{ "include": "#arguments" }]
         },
         {
-          "begin": "(@!?)([\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*)([ \\t]*)(\\{)",
+          "begin": "(@!?)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)([ \\t]*)(\\{)",
           "beginCaptures": {
             "1": { "name": "punctuation.definition.annotation.notist" },
             "2": { "name": "support.type.notist" },
@@ -57,7 +77,7 @@
           "patterns": [{ "include": "#arguments" }]
         },
         {
-          "begin": "(@!?)([\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*)(\\()",
+          "begin": "(@!?)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)(\\()",
           "beginCaptures": {
             "1": { "name": "punctuation.definition.annotation.notist" },
             "2": { "name": "support.type.notist" },
@@ -68,7 +88,7 @@
           "patterns": [{ "include": "#arguments" }]
         },
         {
-          "match": "(@!?)([\\p{L}_][\\p{L}\\p{N}_]*(?:\\.[\\p{L}_][\\p{L}\\p{N}_]*)*)",
+          "match": "(@!?)([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)",
           "captures": {
             "1": { "name": "punctuation.definition.annotation.notist" },
             "2": { "name": "support.type.notist" }
@@ -92,7 +112,7 @@
       "patterns": [
         { "begin": "<", "end": ">", "patterns": [{ "include": "#type-arguments" }, { "include": "source.notist#literals" }] },
         { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "#arguments" }] },
-        { "begin": "\\[", "end": "\\]", "patterns": [{ "include": "#content-inner" }, { "include": "text.html.markdown.notist" }] }
+        { "begin": "\\[", "end": "\\]", "patterns": [{ "include": "#content-inner" }] }
       ]
     },
     "reference": {

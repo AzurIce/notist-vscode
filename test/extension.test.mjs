@@ -202,6 +202,35 @@ test('switching standalone Markdown to Notist Markdown starts a server in its di
   await h.deactivate();
 });
 
+test('switching back to Markdown clears Notist diagnostics and filters late snapshots', async () => {
+  const h = harness();
+  const note = h.document('/project/a/guide.md', 'notist-markdown');
+  h.workspace.textDocuments = [note];
+  await h.activate();
+  const client = h.instances[0];
+  const diagnostics = [{ source: 'notc:type', message: 'unknown name' }];
+  let current;
+  const publish = uri => client.options.middleware.handleDiagnostics(uri, diagnostics, (_, batch) => {
+    current = batch;
+  });
+  client.diagnostics = { delete: uri => { if (uri.toString() === note.uri.toString()) current = []; } };
+  publish(note.uri);
+  assert.equal(current, diagnostics);
+  const markdown = h.document(note.uri.fsPath, 'markdown');
+  h.workspace.textDocuments = [markdown];
+  h.handlers.open(markdown);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(current.length, 0);
+  publish(h.document('/project/a/lib.not').uri);
+  assert.equal(current, diagnostics);
+  publish(note.uri);
+  assert.equal(current.length, 0);
+  h.workspace.textDocuments = [note];
+  publish(note.uri);
+  assert.equal(current, diagnostics);
+  await h.deactivate();
+});
+
 test('deactivation prevents queued events from starting a process', async () => {
   const h = harness();
   await h.activate();

@@ -32,9 +32,17 @@ exports.run = async () => {
   assert.ok(hover.length);
   const definitions = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, position);
   assert.equal(definitions[0].uri.fsPath, path.join(root, 'lib.not'));
-  await eventually(() => vscode.languages.getDiagnostics(uri).some(diagnostic => diagnostic.source?.startsWith('notist:')), 'Notist diagnostics');
+  const annotation = await vscode.commands.executeCommand(
+    'vscode.executeDefinitionProvider', uri, new vscode.Position(6, 2),
+  );
+  assert.equal(annotation[0].uri.fsPath, path.join(root, 'lib.not'));
+  assert.equal(annotation[0].range.start.line, 1);
+  const hasUnknownNameError = () => vscode.languages.getDiagnostics(uri).some(diagnostic =>
+    diagnostic.source === 'notc:type' && diagnostic.range.start.line === 4 && diagnostic.message.includes('unknown')
+  );
+  await eventually(hasUnknownNameError, 'Notist type diagnostic on #unknown()');
   await vscode.languages.setTextDocumentLanguage(document, 'markdown');
-  await eventually(() => !vscode.languages.getDiagnostics(uri).some(diagnostic => diagnostic.source?.startsWith('notist:')), 'switching back clears diagnostics');
+  await eventually(() => !hasUnknownNameError(), 'switching back clears diagnostics');
   for (const suffix of ['nmd', 'notmd']) {
     const target = vscode.Uri.file(path.join(root, `page.${suffix}`));
     const opened = await vscode.workspace.openTextDocument(target);
@@ -44,6 +52,6 @@ exports.run = async () => {
       return result?.some(hover => hover.contents.some(content => String(content.value ?? content).includes('badge')));
     }, `${suffix} hover`);
   }
-  fs.writeFileSync(path.join(root, 'passed'), 'activation, language switch, hover, definition, diagnostics, nmd, notmd\n');
+  fs.writeFileSync(path.join(root, 'passed'), 'activation, language switch, hover, call and annotation definitions, diagnostics, nmd, notmd\n');
   console.log('Notist editor end-to-end checks passed');
 };

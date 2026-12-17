@@ -12,6 +12,11 @@ import {
 } from './virtual-documents';
 
 const languages = new Set(['notist', 'notist-markdown']);
+
+function isPlainMarkdown(document: vscode.TextDocument): boolean {
+  return !languages.has(document.languageId) && isPreviewableDocument(document);
+}
+
 const clients = new Map<string, { client: LanguageClient; root: vscode.Uri; watchers: vscode.FileSystemWatcher[] }>();
 let pending = Promise.resolve();
 let disposed = false;
@@ -84,6 +89,15 @@ async function ensureClient(
     workspaceFolder: folder,
     outputChannel: output,
     synchronize: { fileEvents: watchers },
+    middleware: {
+      handleDiagnostics(uri, diagnostics, next) {
+        // The project server can send a new snapshot after didClose when
+        // an editor switches back to Markdown. Respect the current mode.
+        const key = uri.toString();
+        const open = vscode.workspace.textDocuments.find(doc => doc.uri.toString() === key);
+        next(uri, open && isPlainMarkdown(open) ? [] : diagnostics);
+      },
+    },
   };
   const client = new LanguageClient('notist', `Notist (${path.basename(root.fsPath)})`, server, options);
   clients.set(key, { client, root, watchers });
@@ -102,6 +116,10 @@ async function ensureClient(
 }
 
 async function start(document: vscode.TextDocument): Promise<void> {
+  if (isPlainMarkdown(document)) {
+    for (const { client } of clients.values()) client.diagnostics?.delete(document.uri);
+    return;
+  }
   await ensureClient(document, false);
 }
 

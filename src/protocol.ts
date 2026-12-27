@@ -1,4 +1,11 @@
 import type { LanguageClient } from 'vscode-languageclient/node';
+import type {
+  BlockWire,
+  PackageMountEntry,
+  RenderManifest,
+} from '../vendor/notist-html-wasm/index.js';
+
+export type { BlockWire, PackageMountEntry, RenderManifest };
 
 export type MathRenderMode = 'raw' | 'html';
 
@@ -27,6 +34,23 @@ export interface RequiredComponent {
   name: string;
   entryPath?: string | null;
   scriptCandidates: string[];
+  assetHash?: string;
+}
+
+export interface EvaluateDocumentParams {
+  uri: string;
+  text?: string;
+}
+
+export interface EvaluateDocumentResponse {
+  version: number | null;
+  irVersion: number;
+  ir: BlockWire | null;
+  title: string | null;
+  manifest: RenderManifest;
+  error: string | null;
+  missingImports: string[];
+  missingData: string[];
 }
 
 export interface RenderDocumentResponse {
@@ -68,7 +92,10 @@ export interface NotistExperimentalCapabilities {
   protocolVersion?: number;
   editorDecor?: boolean;
   evalWidgets?: boolean;
+  evalWidgetsIr?: boolean;
+  evaluateDocument?: boolean;
   renderDocument?: boolean;
+  inspectDocument?: boolean;
   readPackageAsset?: boolean;
   readVirtualDocument?: boolean;
 }
@@ -116,6 +143,11 @@ export function getNotistCapabilities(client: LanguageClient): NotistExperimenta
     | { notist?: NotistExperimentalCapabilities }
     | undefined;
   return experimental?.notist;
+}
+
+export function supportsEvaluateDocument(client: LanguageClient): boolean {
+  const caps = getNotistCapabilities(client);
+  return Boolean(caps?.evaluateDocument);
 }
 
 export function supportsRenderDocument(client: LanguageClient): boolean {

@@ -13,6 +13,7 @@ const bundle = await build({
   entryPoints: [fileURLToPath(new URL('../src/extension.ts', import.meta.url))],
   bundle: true, platform: 'node', format: 'cjs', write: false,
   external: ['vscode', 'vscode-languageclient/node'],
+  logOverride: { 'empty-import-meta': 'silent' },
 });
 
 function harness() {
@@ -108,7 +109,8 @@ function harness() {
   const module = { exports: {} };
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module, exports: module.exports,
-    Buffer, URL, setTimeout, clearTimeout,
+    __dirname: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../vendor/notist-html-wasm'),
+    Buffer, URL, TextEncoder, TextDecoder, WebAssembly, Uint8Array, setTimeout, clearTimeout,
     require: name =>
       name === 'vscode' ? vscode
       : name === 'vscode-languageclient/node' ? { LanguageClient }

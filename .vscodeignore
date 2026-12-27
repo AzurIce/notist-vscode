@@ -3,6 +3,8 @@
 .direnv/**
 src/**
 test/**
+vendor/**
+scripts/**
 node_modules/**
 esbuild.mjs
 tsconfig.json

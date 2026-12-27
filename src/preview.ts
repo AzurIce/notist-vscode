@@ -2,14 +2,19 @@ import * as crypto from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
+import { renderEvaluatedPreview } from './html-renderer';
 import { buildPreviewHtml } from './preview-html';
 import { isPackageAssetPath, PreviewAssetProxy } from './preview-proxy';
 import {
   isSafeAssetBaseUrl,
+  supportsEvaluateDocument,
   supportsRenderDocument,
+  type EvaluateDocumentParams,
+  type EvaluateDocumentResponse,
   type MathRenderMode,
   type RenderDocumentParams,
   type RenderDocumentResponse,
+  type RenderedHeading,
   type RequiredComponent,
 } from './protocol';
 
@@ -446,13 +451,15 @@ export class NotistPreviewManager implements vscode.Disposable {
     }
 
     const { client, root } = handle;
-    if (!supportsRenderDocument(client)) {
+    const useEvaluateDocument = supportsEvaluateDocument(client);
+    const useLegacyRenderDocument = !useEvaluateDocument && supportsRenderDocument(client);
+    if (!useEvaluateDocument && !useLegacyRenderDocument) {
       void panel.webview.postMessage({
         type: 'status',
         kind: 'warning',
         title: 'Notist CLI update required',
         detail:
-          'The connected `notist lsp` server does not advertise `notist/renderDocument`. Update the Notist CLI to enable live preview.',
+          'The connected `notist lsp` server does not advertise `notist/evaluateDocument` or `notist/renderDocument`. Update the Notist CLI to enable live preview.',
         clearContent: true,
         placeholder: 'Preview requires a newer `notist` CLI.',
       });
@@ -472,40 +479,113 @@ export class NotistPreviewManager implements vscode.Disposable {
       const candidate = panel.webview.asWebviewUri(root).toString();
       assetBaseUrl = isSafeAssetBaseUrl(candidate) ? candidate : undefined;
     }
-    const params: RenderDocumentParams = {
-      uri: targetUri.toString(),
-      // Documents in plain `markdown` language mode are not synchronized via LSP `didOpen`/`didChange`,
-      // so pass their current unsaved buffer text inline.
-      ...(document.languageId === 'notist-markdown' ? {} : { text: document.getText() }),
-      render: {
-        ...(assetBaseUrl ? { assetBaseUrl } : {}),
-        mathMode: cfg.mathMode,
-      },
-      sourceMap: true,
-    };
+
+    const inlineText = document.languageId === 'notist-markdown' ? undefined : document.getText();
 
     try {
-      const response = await client.sendRequest<RenderDocumentResponse | null>(
-        'notist/renderDocument',
-        params,
-      );
-      if (seq !== this.renderSeq || this.panel !== panel) return;
-      if (!response) {
-        void panel.webview.postMessage({
-          type: 'status',
-          kind: 'warning',
-          title: 'No preview available',
-          detail: 'This file is not a renderable Notist Markdown document.',
-          clearContent: true,
-          placeholder: 'No preview available.',
-        });
-        return;
+      let version: number | null;
+      let html: string | null;
+      let title: string | null;
+      let headings: RenderedHeading[] = [];
+      let rawComponents: RequiredComponent[];
+      let error: string | null;
+      let missingImports: string[];
+      let missingData: string[];
+      let missingAssets: string[];
+
+      if (useEvaluateDocument) {
+        const evalParams: EvaluateDocumentParams = {
+          uri: targetUri.toString(),
+          ...(inlineText !== undefined ? { text: inlineText } : {}),
+        };
+        const response = await client.sendRequest<EvaluateDocumentResponse | null>(
+          'notist/evaluateDocument',
+          evalParams,
+        );
+        if (seq !== this.renderSeq || this.panel !== panel) return;
+        if (!response) {
+          void panel.webview.postMessage({
+            type: 'status',
+            kind: 'warning',
+            title: 'No preview available',
+            detail: 'This file is not a renderable Notist Markdown document.',
+            clearContent: true,
+            placeholder: 'No preview available.',
+          });
+          return;
+        }
+
+        version = response.version;
+        title = response.title;
+        rawComponents = response.manifest?.components ?? [];
+        error = response.error;
+        missingImports = response.missingImports ?? [];
+        missingData = response.missingData ?? [];
+        missingAssets = response.manifest?.missingAssets ?? [];
+
+        if (response.ir && !response.error) {
+          const rendered = await renderEvaluatedPreview({
+            ir: response.ir,
+            manifest: response.manifest,
+            workspaceRootFsPath: root.fsPath,
+            fileFsPath: targetUri.fsPath,
+            assetBaseUrl,
+            source: document.getText(),
+            mathMode: cfg.mathMode,
+          });
+          if (seq !== this.renderSeq || this.panel !== panel) return;
+          html = rendered.html;
+          headings = rendered.headings;
+          if (!title && headings.length > 0) {
+            title = headings[0].text;
+          }
+        } else {
+          html = null;
+        }
+      } else {
+        const params: RenderDocumentParams = {
+          uri: targetUri.toString(),
+          // Documents in plain `markdown` language mode are not synchronized via LSP `didOpen`/`didChange`,
+          // so pass their current unsaved buffer text inline.
+          ...(inlineText !== undefined ? { text: inlineText } : {}),
+          render: {
+            ...(assetBaseUrl ? { assetBaseUrl } : {}),
+            mathMode: cfg.mathMode,
+          },
+          sourceMap: true,
+        };
+        const response = await client.sendRequest<RenderDocumentResponse | null>(
+          'notist/renderDocument',
+          params,
+        );
+        if (seq !== this.renderSeq || this.panel !== panel) return;
+        if (!response) {
+          void panel.webview.postMessage({
+            type: 'status',
+            kind: 'warning',
+            title: 'No preview available',
+            detail: 'This file is not a renderable Notist Markdown document.',
+            clearContent: true,
+            placeholder: 'No preview available.',
+          });
+          return;
+        }
+
+        version = response.version;
+        html = response.html;
+        title = response.title;
+        headings = response.headings ?? [];
+        rawComponents = response.components ?? [];
+        error = response.error;
+        missingImports = response.missingImports ?? [];
+        missingData = response.missingData ?? [];
+        missingAssets = response.missingAssets ?? [];
       }
 
       if (
         document.languageId === 'notist-markdown' &&
-        typeof response.version === 'number' &&
-        response.version < document.version &&
+        typeof version === 'number' &&
+        version < document.version &&
         this.versionRetryCount < 3
       ) {
         this.versionRetryCount += 1;
@@ -514,13 +594,13 @@ export class NotistPreviewManager implements vscode.Disposable {
         this.versionRetryCount = 0;
       }
 
-      if (response.title) {
-        panel.title = `Preview ${response.title}`;
+      if (title) {
+        panel.title = `Preview ${title}`;
       } else {
         panel.title = `Preview ${path.basename(targetUri.fsPath)}`;
       }
 
-      const components: WebviewComponentPayload[] = (response.components ?? []).map((comp) => {
+      const components: WebviewComponentPayload[] = rawComponents.map((comp) => {
         let entryUri: string | null = null;
         if (comp.entryPath) {
           if (this.assetProxy.port > 0) {
@@ -539,13 +619,14 @@ export class NotistPreviewManager implements vscode.Disposable {
 
       void panel.webview.postMessage({
         type: 'render',
-        html: response.html,
-        title: response.title,
+        html,
+        title,
+        headings,
         components,
-        error: response.error,
-        missingImports: response.missingImports ?? [],
-        missingData: response.missingData ?? [],
-        missingAssets: response.missingAssets ?? [],
+        error,
+        missingImports,
+        missingData,
+        missingAssets,
       });
     } catch (error) {
       if (seq !== this.renderSeq || this.panel !== panel) return;

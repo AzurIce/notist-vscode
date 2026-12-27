@@ -9,6 +9,8 @@ import vm from 'node:vm';
 import test from 'node:test';
 import { build } from 'esbuild';
 
+const wasmDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../vendor/notist-html-wasm');
+
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL('../src/extension.ts', import.meta.url))],
   bundle: true,
@@ -16,7 +18,62 @@ const bundle = await build({
   format: 'cjs',
   write: false,
   external: ['vscode', 'vscode-languageclient/node'],
+  logOverride: { 'empty-import-meta': 'silent' },
 });
+
+function makeDefaultEvaluatedIr(source = '# Hello\n\nBody\n') {
+  const encoder = new TextEncoder();
+  const totalBytes = encoder.encode(source).length;
+  const hEnd = Math.min(7, totalBytes);
+  const pStart = Math.min(9, totalBytes);
+  const pEnd = Math.max(pStart, totalBytes - 1);
+  return {
+    kind: 'document',
+    span: { start: 0, end: totalBytes },
+    body: {
+      kind: 'fragment',
+      span: { start: 0, end: totalBytes },
+      children: [
+        {
+          kind: 'heading',
+          level: 1,
+          span: { start: 0, end: hEnd },
+          title: { kind: 'text', value: 'Hello', span: { start: 2, end: hEnd } },
+        },
+        {
+          kind: 'paragraph',
+          span: { start: pStart, end: pEnd },
+          content: {
+            kind: 'fragment',
+            span: { start: pStart, end: pEnd },
+            children: [
+              { kind: 'text', value: 'Body ', span: { start: pStart, end: pEnd } },
+              {
+                kind: 'wikiLink',
+                target: 'guide#intro',
+                span: { start: 0, end: 0 },
+                label: { kind: 'text', value: 'Guide', span: { start: 0, end: 0 } },
+              },
+              {
+                kind: 'image',
+                target: './pic.png',
+                alt: 'Pic',
+                span: { start: 0, end: 0 },
+              },
+            ],
+          },
+        },
+        {
+          kind: 'custom',
+          module: 'lib/ui.not',
+          name: 'card',
+          span: { start: 0, end: 0 },
+          props: [['title', { kind: 'string', value: 'Demo' }]],
+        },
+      ],
+    },
+  };
+}
 
 function createPreviewHarness(options = {}) {
   const handlers = {};
@@ -43,8 +100,43 @@ function createPreviewHarness(options = {}) {
     ...(options.settings ?? {}),
   };
 
+  let evaluateDocumentSupported = options.evaluateDocumentSupported ?? true;
   let renderDocumentSupported = options.renderDocumentSupported ?? true;
   let packageAssetResponder = options.packageAssetResponder ?? (() => null);
+
+  let evaluateResponder = options.evaluateResponder ?? ((params) => ({
+    version: 1,
+    irVersion: 1,
+    ir: makeDefaultEvaluatedIr(params.text ?? '# Hello\n\nBody\n'),
+    title: 'Hello',
+    manifest: {
+      components: [
+        {
+          tag: 'notist-lib-card',
+          modulePath: 'lib/ui.not',
+          name: 'card',
+          entryPath: 'lib/card.js',
+          scriptCandidates: ['lib/card.js'],
+        },
+      ],
+      componentTags: {
+        'lib/ui.not::card': 'notist-lib-card',
+      },
+      packageAssets: [],
+      verifiedPackageMounts: [],
+      wikilinkHrefs: {
+        'guide#intro': '../guide.md#intro',
+      },
+      vrootPrefix: null,
+      dependencies: {},
+      layoutModuleKey: null,
+      missingAssets: [],
+    },
+    error: null,
+    missingImports: [],
+    missingData: [],
+  }));
+
   let renderResponder = options.renderResponder ?? ((params) => ({
     version: 1,
     html: `<section data-notist-line="0"><h1 data-notist-line="0" data-notist-start="0">Hello</h1><p data-notist-line="2" data-notist-start="9">Body</p></section>`,
@@ -145,6 +237,8 @@ function createPreviewHarness(options = {}) {
               protocolVersion: 1,
               editorDecor: true,
               evalWidgets: true,
+              evalWidgetsIr: evaluateDocumentSupported,
+              evaluateDocument: evaluateDocumentSupported,
               renderDocument: renderDocumentSupported,
               readPackageAsset: true,
               readVirtualDocument: true,
@@ -162,6 +256,9 @@ function createPreviewHarness(options = {}) {
     }
     async sendRequest(method, params) {
       requests.push({ method, params });
+      if (method === 'notist/evaluateDocument') {
+        return evaluateResponder(params);
+      }
       if (method === 'notist/renderDocument') {
         return renderResponder(params);
       }
@@ -295,8 +392,13 @@ function createPreviewHarness(options = {}) {
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module,
     exports: module.exports,
+    __dirname: wasmDir,
     Buffer,
     URL,
+    TextEncoder,
+    TextDecoder,
+    WebAssembly,
+    Uint8Array,
     setTimeout,
     clearTimeout,
     require: (name) =>
@@ -334,14 +436,16 @@ function createPreviewHarness(options = {}) {
     makeDoc,
     emit,
     activate: () => module.exports.activate({ subscriptions: [] }),
+    setEvaluateResponder: (fn) => { evaluateResponder = fn; },
     setRenderResponder: (fn) => { renderResponder = fn; },
+    setEvaluateDocumentSupported: (value) => { evaluateDocumentSupported = value; },
     setRenderDocumentSupported: (value) => { renderDocumentSupported = value; },
   };
 }
 
-const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+const flush = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('openPreviewToSide renders via notist/renderDocument, maps assets & components, and refreshes on .not edits', async () => {
+test('openPreviewToSide renders via notist/evaluateDocument + @notist/html-wasm, maps assets & components, and refreshes on .not edits', async () => {
   const h = createPreviewHarness({ hasManifest: true });
   const mdDoc = h.makeDoc('/project/a/notes/doc.nmd', 'notist-markdown', '# Hello\n\nBody\n');
   const notDoc = h.makeDoc('/project/a/lib/ui.not', 'notist', 'fn card() -> Block;\n');
@@ -361,33 +465,45 @@ test('openPreviewToSide renders via notist/renderDocument, maps assets & compone
   await flush();
 
   assert.equal(h.requests.length, 1);
-  assert.equal(h.requests[0].method, 'notist/renderDocument');
-  assert.equal(h.requests[0].params.sourceMap, true);
+  assert.equal(h.requests[0].method, 'notist/evaluateDocument');
+  assert.equal(h.requests[0].params.uri, mdDoc.uri.toString());
   assert.equal(h.requests[0].params.text, undefined);
-  const assetBaseUrl = h.requests[0].params.render.assetBaseUrl;
-  assert.match(assetBaseUrl, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}$/);
+  assert.equal(h.requests[0].params.render, undefined);
   assert.ok(panel.panelOptions.portMapping?.length === 1);
   assert.match(panel.webview.html, /connect-src/);
 
   const renderMsg = panel.posted.find((m) => m.type === 'render');
   assert.ok(renderMsg);
+  assert.equal(renderMsg.error, null);
   assert.equal(renderMsg.title, 'Hello');
   assert.equal(panel.title, 'Preview Hello');
-  assert.equal(renderMsg.components[0].entryUri, `${assetBaseUrl}/lib/card.js`);
+  assert.deepEqual(JSON.parse(JSON.stringify(renderMsg.headings)), [
+    { level: 1, id: 'hello', text: 'Hello', line: 0 },
+  ]);
+
+  // Verify real `@notist/html-wasm` preview HTML output (sectionize, sourceMap, wikilink, local image, custom component)
+  assert.match(renderMsg.html, /<section id="hello"[^>]*data-notist-line="0"/);
+  assert.match(renderMsg.html, /<h1[^>]*data-notist-line="0"[^>]*data-notist-start="0"[^>]*>Hello<\/h1>/);
+  assert.match(renderMsg.html, /<p[^>]*data-notist-line="2"[^>]*data-notist-start="9"[^>]*>/);
+  assert.match(renderMsg.html, /href="\.\.\/guide\.md#intro" data-notist-href="\.\.\/guide\.md#intro" class="notist-link"/);
+  assert.match(renderMsg.html, /data-notist-asset="notes\/pic\.png"/);
+  assert.match(renderMsg.html, /<notist-lib-card notist-content="block" notist-title="Demo"><\/notist-lib-card>/);
+  assert.match(renderMsg.components[0].entryUri, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{32}\/lib\/card\.js$/);
 
   // Switching active editor to a `.not` file keeps the preview pinned on `doc.nmd`,
-  // and editing the `.not` file triggers a live re-render of `doc.nmd`!
+  // and editing the `.not` file triggers a live re-evaluation + WASM render of `doc.nmd`!
   h.emit('activeEditor', { document: notDoc, viewColumn: 1 });
   h.emit('change', { document: notDoc });
-  await flush(40);
+  await flush(50);
   assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[1].method, 'notist/evaluateDocument');
   assert.equal(h.requests[1].params.uri, mdDoc.uri.toString());
 
   await h.deactivate();
   assert.equal(panel.disposed, true);
 });
 
-test('plain markdown files can be previewed directly with inline text payload', async () => {
+test('plain markdown files can be previewed directly with inline text payload via evaluateDocument', async () => {
   const h = createPreviewHarness();
   const plainMd = h.makeDoc('/project/a/guide.md', 'markdown', '# Guide\n\nDraft text');
   h.workspace.textDocuments = [plainMd];
@@ -403,13 +519,92 @@ test('plain markdown files can be previewed directly with inline text payload', 
 
   assert.equal(h.instances.length, 1);
   assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].method, 'notist/evaluateDocument');
   assert.equal(h.requests[0].params.text, '# Guide\n\nDraft text');
 
   plainMd._text = '# Guide\n\nUpdated unsaved text';
   h.emit('change', { document: plainMd });
-  await flush(40);
+  await flush(50);
   assert.equal(h.requests.length, 2);
   assert.equal(h.requests[1].params.text, '# Guide\n\nUpdated unsaved text');
+
+  await h.deactivate();
+});
+
+test('multi-member vrootPrefix and package mounts render accurately without double-prefixing', async () => {
+  const h = createPreviewHarness({
+    evaluateResponder: () => ({
+      version: 1,
+      irVersion: 1,
+      ir: {
+        kind: 'document',
+        span: { start: 0, end: 20 },
+        body: {
+          kind: 'fragment',
+          span: { start: 0, end: 20 },
+          children: [
+            {
+              kind: 'paragraph',
+              span: { start: 0, end: 10 },
+              content: {
+                kind: 'fragment',
+                span: { start: 0, end: 10 },
+                children: [
+                  { kind: 'image', target: './diagram.png', alt: 'Diagram', span: { start: 0, end: 0 } },
+                  {
+                    kind: 'imagePath',
+                    target: { root: 'package', package: 'git+https://x/p#p', rel: 'assets/logo.svg' },
+                    alt: 'Logo',
+                    span: { start: 0, end: 0 },
+                  },
+                ],
+              },
+            },
+            { kind: 'math', expr: 'x^2 + y^2', span: { start: 11, end: 20 } },
+          ],
+        },
+      },
+      title: 'Book Chapter',
+      manifest: {
+        components: [],
+        componentTags: {},
+        packageAssets: ['_notist/pkgs/p-1234/assets/logo.svg'],
+        verifiedPackageMounts: [
+          {
+            packageId: 'git+https://x/p#p',
+            rel: 'assets/logo.svg',
+            mountRel: '_notist/pkgs/p-1234/assets/logo.svg',
+          },
+        ],
+        wikilinkHrefs: {},
+        vrootPrefix: 'book',
+        dependencies: {},
+        layoutModuleKey: null,
+        missingAssets: [],
+      },
+      error: null,
+      missingImports: [],
+      missingData: [],
+    }),
+  });
+
+  const mdDoc = h.makeDoc('/project/a/book/notes/ch1.nmd', 'notist-markdown', '![Diagram](./diagram.png)\n$$x^2 + y^2$$');
+  h.workspace.textDocuments = [mdDoc];
+  h.window.activeTextEditor = { document: mdDoc, viewColumn: 1 };
+
+  await h.activate();
+  await h.commands['notist.openPreviewToSide']();
+  const panel = h.panels[0];
+  await panel.webview._receive({ type: 'ready' });
+  await flush();
+
+  const renderMsg = panel.posted.find((m) => m.type === 'render');
+  assert.ok(renderMsg);
+  // Single `book/` prefix (never `book/book/...`)
+  assert.match(renderMsg.html, /data-notist-asset="book\/notes\/diagram\.png"/);
+  assert.ok(!renderMsg.html.includes('book/book/'), renderMsg.html);
+  assert.match(renderMsg.html, /\/_notist\/pkgs\/p-1234\/assets\/logo\.svg"/);
+  assert.match(renderMsg.html, /class="notist-math" data-math-block="true"/);
 
   await h.deactivate();
 });
@@ -463,24 +658,49 @@ test('bidirectional scroll sync, click-to-source, and link navigation work clean
   await h.deactivate();
 });
 
-test('preview warns when CLI lacks renderDocument capability or workspace is untrusted', async () => {
-  const h = createPreviewHarness({ renderDocumentSupported: false });
-  const mdDoc = h.makeDoc('/project/a/doc.nmd', 'notist-markdown', '# Hello');
-  h.workspace.textDocuments = [mdDoc];
-  h.window.activeTextEditor = { document: mdDoc, viewColumn: 1 };
+test('falls back to legacy notist/renderDocument when server lacks evaluateDocument, and warns when neither exists', async () => {
+  // Legacy server: only `renderDocument: true`
+  const hLegacy = createPreviewHarness({
+    evaluateDocumentSupported: false,
+    renderDocumentSupported: true,
+  });
+  const legacyDoc = hLegacy.makeDoc('/project/a/doc.nmd', 'notist-markdown', '# Hello\n\nBody\n');
+  hLegacy.workspace.textDocuments = [legacyDoc];
+  hLegacy.window.activeTextEditor = { document: legacyDoc, viewColumn: 1 };
 
-  await h.activate();
-  await h.commands['notist.openPreviewToSide']();
-  const panel = h.panels[0];
+  await hLegacy.activate();
+  await hLegacy.commands['notist.openPreviewToSide']();
+  const legacyPanel = hLegacy.panels[0];
+  await legacyPanel.webview._receive({ type: 'ready' });
+  await flush();
+
+  assert.equal(hLegacy.requests.length, 1);
+  assert.equal(hLegacy.requests[0].method, 'notist/renderDocument');
+  assert.equal(legacyPanel.posted.find((m) => m.type === 'render')?.title, 'Hello');
+  await hLegacy.deactivate();
+
+  // Server advertising neither capability
+  const hNone = createPreviewHarness({
+    evaluateDocumentSupported: false,
+    renderDocumentSupported: false,
+  });
+  const mdDoc = hNone.makeDoc('/project/a/doc.nmd', 'notist-markdown', '# Hello');
+  hNone.workspace.textDocuments = [mdDoc];
+  hNone.window.activeTextEditor = { document: mdDoc, viewColumn: 1 };
+
+  await hNone.activate();
+  await hNone.commands['notist.openPreviewToSide']();
+  const panel = hNone.panels[0];
   await panel.webview._receive({ type: 'ready' });
   await flush();
 
   const statusMsg = panel.posted.find((m) => m.type === 'status');
   assert.ok(statusMsg);
-  assert.match(statusMsg.detail, /notist\/renderDocument/);
-  assert.equal(h.requests.length, 0);
-  await h.deactivate();
+  assert.match(statusMsg.detail, /notist\/evaluateDocument/);
+  assert.equal(hNone.requests.length, 0);
+  await hNone.deactivate();
 
+  // Untrusted workspace
   const hUntrusted = createPreviewHarness();
   hUntrusted.workspace.isTrusted = false;
   const untrustedDoc = hUntrusted.makeDoc('/project/a/doc.nmd', 'notist-markdown', '# Hi');
@@ -493,7 +713,7 @@ test('preview warns when CLI lacks renderDocument capability or workspace is unt
   await hUntrusted.deactivate();
 });
 
-test('local preview proxy serves /_notist/pkgs/* via notist/readPackageAsset and workspace assets safely', async () => {
+test('local preview proxy serves /_notist/pkgs/* via notist/readPackageAsset and workspace assets safely with evaluateDocument + WASM', async () => {
   const tmpDir = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'notist-preview-proxy-'));
   try {
     await fsPromises.mkdir(path.join(tmpDir, 'assets'), { recursive: true });
@@ -510,25 +730,52 @@ test('local preview proxy serves /_notist/pkgs/* via notist/readPackageAsset and
 
     const h = createPreviewHarness({
       folders: [tmpDir],
-      renderResponder: (params) => ({
+      evaluateResponder: () => ({
         version: 1,
-        html: `<img src="${params.render.assetBaseUrl}/_notist/pkgs/demo-1234/logo.png">`,
-        title: 'Pkg Demo',
-        headings: [],
-        components: [
-          {
-            tag: 'notist-demo-card',
-            modulePath: 'demo/lib.not',
-            name: 'card',
-            entryPath: '_notist/pkgs/demo-1234/entry.js',
-            scriptCandidates: ['_notist/pkgs/demo-1234/entry.js'],
+        irVersion: 1,
+        ir: {
+          kind: 'document',
+          span: { start: 0, end: 11 },
+          body: {
+            kind: 'paragraph',
+            span: { start: 0, end: 11 },
+            content: {
+              kind: 'imagePath',
+              target: { root: 'package', package: 'git+https://x/demo#demo', rel: 'logo.png' },
+              alt: 'Pkg Logo',
+              span: { start: 0, end: 11 },
+            },
           },
-        ],
+        },
+        title: 'Pkg Demo',
+        manifest: {
+          components: [
+            {
+              tag: 'notist-demo-card',
+              modulePath: 'demo/lib.not',
+              name: 'card',
+              entryPath: '_notist/pkgs/demo-1234/entry.js',
+              scriptCandidates: ['_notist/pkgs/demo-1234/entry.js'],
+            },
+          ],
+          componentTags: { 'demo/lib.not::card': 'notist-demo-card' },
+          packageAssets: [...assets.keys()],
+          verifiedPackageMounts: [
+            {
+              packageId: 'git+https://x/demo#demo',
+              rel: 'logo.png',
+              mountRel: '_notist/pkgs/demo-1234/logo.png',
+            },
+          ],
+          wikilinkHrefs: {},
+          vrootPrefix: null,
+          dependencies: {},
+          layoutModuleKey: null,
+          missingAssets: [],
+        },
         error: null,
         missingImports: [],
         missingData: [],
-        missingAssets: [],
-        packageAssets: [...assets.keys()],
       }),
       packageAssetResponder: (params) => {
         const item = assets.get(params.assetPath);
@@ -552,10 +799,12 @@ test('local preview proxy serves /_notist/pkgs/* via notist/readPackageAsset and
     await panel.webview._receive({ type: 'ready' });
     await flush();
 
-    const renderReq = h.requests.find((r) => r.method === 'notist/renderDocument');
-    const baseUrl = renderReq.params.render.assetBaseUrl;
+    assert.equal(h.requests.find((r) => r.method === 'notist/evaluateDocument')?.method, 'notist/evaluateDocument');
     const renderMsg = panel.posted.find((m) => m.type === 'render');
-    assert.equal(renderMsg.components[0].entryUri, `${baseUrl}/_notist/pkgs/demo-1234/entry.js`);
+    assert.ok(renderMsg);
+    const entryUri = renderMsg.components[0].entryUri;
+    const baseUrl = entryUri.replace(/\/_notist\/pkgs\/demo-1234\/entry\.js$/, '');
+    assert.match(renderMsg.html, new RegExp(`${baseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/_notist/pkgs/demo-1234/logo\\.png`));
 
     // 1. JS/ESM package asset via notist/readPackageAsset
     const jsRes = await fetch(`${baseUrl}/_notist/pkgs/demo-1234/entry.js`);

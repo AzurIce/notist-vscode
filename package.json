@@ -78,7 +78,7 @@
         "notist.preview.scrollPreviewWithEditor": { "type": "boolean", "default": true, "description": "Scroll the Notist preview when the active source editor scrolls." },
         "notist.preview.scrollEditorWithPreview": { "type": "boolean", "default": true, "description": "Scroll the active source editor when the Notist preview scrolls." },
         "notist.preview.clickToSource": { "type": "boolean", "default": true, "description": "Jump to the corresponding source position when clicking a block in the Notist preview." },
-        "notist.preview.mathMode": { "type": "string", "enum": ["raw", "html"], "default": "raw", "description": "Math output mode requested from `notist/renderDocument`." }
+        "notist.preview.mathMode": { "type": "string", "enum": ["raw", "html"], "default": "raw", "description": "Math output mode used when rendering the Notist preview." }
       }
     }
   },
@@ -86,6 +86,7 @@
     "build": "bun run check && bun esbuild.mjs",
     "watch": "bun esbuild.mjs --watch",
     "check": "tsc --noEmit",
+    "sync:wasm": "bun scripts/sync-html-wasm.mjs",
     "test": "bun test test/*.test.mjs",
     "test:editor": "bun run build && bun test/run-editor.mjs",
     "package": "bun run build && bunx --bun vsce package --no-dependencies --allow-missing-repository"

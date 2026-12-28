@@ -1,6 +1,6 @@
 # Notist for Visual Studio Code
 
-[Notist](https://github.com/AzurIce/notist) 的 VS Code 扩展，提供语法高亮、`notist lsp` 语言服务与基于 `notist/renderDocument` 的实时侧边预览。扩展不捆绑 Notist CLI。
+[Notist](https://github.com/AzurIce/notist) 的 VS Code 扩展，提供语法高亮、`notist lsp` 语言服务与基于 `notist/evaluateDocument` + `@notist/html-wasm` 的实时侧边预览。扩展不捆绑 Notist CLI。
 
 ## 功能
 
@@ -48,7 +48,7 @@
 | `notist.preview.scrollPreviewWithEditor` | `true` | 编辑器滚动同步预览 |
 | `notist.preview.scrollEditorWithPreview` | `true` | 预览滚动同步编辑器 |
 | `notist.preview.clickToSource` | `true` | 点击预览块跳转到对应源码位置 |
-| `notist.preview.mathMode` | `"raw"` | `notist/renderDocument` 数学输出模式（`raw` / `html`） |
+| `notist.preview.mathMode` | `"raw"` | 预览数学输出模式（`raw` / `html`） |
 
 ## 开发与发布
 
@@ -61,6 +61,7 @@ bun test
 bun run package
 ```
 
+- 同步上游 `@notist/html-wasm` 产物：`bun run sync:wasm`（默认读取 `../notist/bindings/wasm/dist`）。
 - 将 `VSCODE_MARKDOWN_GRAMMAR` 设为 VS Code 自带的 `extensions/markdown-basics/syntaxes/markdown.tmLanguage.json` 的完整路径后运行 `bun test`，可同时检查 Markdown 注入、链接和代码块。
 - 调试：在 VS Code 中打开本仓库按 `F5`，配合 `bun run watch`。
 - 真实编辑器测试：`VSCODE_EXECUTABLE=/path/to/code-electron NOTIST_BIN=/path/to/notist bun run test:editor`。

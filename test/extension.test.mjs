@@ -68,7 +68,7 @@ function harness() {
           experimental: {
             notist: {
               protocolVersion: 1,
-              renderDocument: true,
+              evaluateDocument: true,
               readPackageAsset: true,
               readVirtualDocument: true,
             },

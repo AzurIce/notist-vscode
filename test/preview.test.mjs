@@ -101,7 +101,6 @@ function createPreviewHarness(options = {}) {
   };
 
   let evaluateDocumentSupported = options.evaluateDocumentSupported ?? true;
-  let renderDocumentSupported = options.renderDocumentSupported ?? true;
   let packageAssetResponder = options.packageAssetResponder ?? (() => null);
 
   let evaluateResponder = options.evaluateResponder ?? ((params) => ({
@@ -135,27 +134,6 @@ function createPreviewHarness(options = {}) {
     error: null,
     missingImports: [],
     missingData: [],
-  }));
-
-  let renderResponder = options.renderResponder ?? ((params) => ({
-    version: 1,
-    html: `<section data-notist-line="0"><h1 data-notist-line="0" data-notist-start="0">Hello</h1><p data-notist-line="2" data-notist-start="9">Body</p></section>`,
-    title: 'Hello',
-    headings: [{ level: 1, id: 'hello', text: 'Hello', line: 0 }],
-    components: [
-      {
-        tag: 'notist-lib-card',
-        modulePath: 'lib/ui.not',
-        name: 'card',
-        entryPath: 'lib/card.js',
-        scriptCandidates: ['lib/card.js'],
-      },
-    ],
-    error: null,
-    missingImports: [],
-    missingData: [],
-    missingAssets: [],
-    packageAssets: [],
   }));
 
   const uri = (file) => ({
@@ -237,9 +215,7 @@ function createPreviewHarness(options = {}) {
               protocolVersion: 1,
               editorDecor: true,
               evalWidgets: true,
-              evalWidgetsIr: evaluateDocumentSupported,
               evaluateDocument: evaluateDocumentSupported,
-              renderDocument: renderDocumentSupported,
               readPackageAsset: true,
               readVirtualDocument: true,
             },
@@ -258,9 +234,6 @@ function createPreviewHarness(options = {}) {
       requests.push({ method, params });
       if (method === 'notist/evaluateDocument') {
         return evaluateResponder(params);
-      }
-      if (method === 'notist/renderDocument') {
-        return renderResponder(params);
       }
       if (method === 'notist/readPackageAsset') {
         return packageAssetResponder(params);
@@ -437,9 +410,7 @@ function createPreviewHarness(options = {}) {
     emit,
     activate: () => module.exports.activate({ subscriptions: [] }),
     setEvaluateResponder: (fn) => { evaluateResponder = fn; },
-    setRenderResponder: (fn) => { renderResponder = fn; },
     setEvaluateDocumentSupported: (value) => { evaluateDocumentSupported = value; },
-    setRenderDocumentSupported: (value) => { renderDocumentSupported = value; },
   };
 }
 
@@ -658,31 +629,9 @@ test('bidirectional scroll sync, click-to-source, and link navigation work clean
   await h.deactivate();
 });
 
-test('falls back to legacy notist/renderDocument when server lacks evaluateDocument, and warns when neither exists', async () => {
-  // Legacy server: only `renderDocument: true`
-  const hLegacy = createPreviewHarness({
-    evaluateDocumentSupported: false,
-    renderDocumentSupported: true,
-  });
-  const legacyDoc = hLegacy.makeDoc('/project/a/doc.nmd', 'notist-markdown', '# Hello\n\nBody\n');
-  hLegacy.workspace.textDocuments = [legacyDoc];
-  hLegacy.window.activeTextEditor = { document: legacyDoc, viewColumn: 1 };
-
-  await hLegacy.activate();
-  await hLegacy.commands['notist.openPreviewToSide']();
-  const legacyPanel = hLegacy.panels[0];
-  await legacyPanel.webview._receive({ type: 'ready' });
-  await flush();
-
-  assert.equal(hLegacy.requests.length, 1);
-  assert.equal(hLegacy.requests[0].method, 'notist/renderDocument');
-  assert.equal(legacyPanel.posted.find((m) => m.type === 'render')?.title, 'Hello');
-  await hLegacy.deactivate();
-
-  // Server advertising neither capability
+test('warns when server lacks evaluateDocument or workspace is untrusted', async () => {
   const hNone = createPreviewHarness({
     evaluateDocumentSupported: false,
-    renderDocumentSupported: false,
   });
   const mdDoc = hNone.makeDoc('/project/a/doc.nmd', 'notist-markdown', '# Hello');
   hNone.workspace.textDocuments = [mdDoc];

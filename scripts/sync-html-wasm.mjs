@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const defaultUpstream = path.resolve(repoRoot, '..', 'notist', 'crates', 'notist-html-wasm', 'dist');
+const defaultUpstream = path.resolve(repoRoot, '..', 'notist', 'bindings', 'wasm', 'dist');
 const upstreamDir = path.resolve(process.argv[2] ?? defaultUpstream);
 const vendorDir = path.resolve(repoRoot, 'vendor', 'notist-html-wasm');
 
